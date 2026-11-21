@@ -1108,6 +1108,7 @@ function onMessage(m) {
       hudShow({title: m.text || "", text: ""}, 4500);
       break;
     case "video": onVideoMsg(m); break;
+    case "theater": if (theater.menu) theaterLoad(); break;
     case "gallery":                              // a folder was (un)pinned: the main list changed
       if (gal.r === -1) galLoad(-1, "", true);
       break;
@@ -1309,6 +1310,7 @@ function startVideo(m) {
   const mode = m.mode || "file", a = m.a && m.a.src ? m.a : null;
   if (mode === "mse" && a && v && v.index && a.index && MSC && v.mime && a.mime) startMse(m);
   else if ((mode === "mse" || mode === "split") && a && v) startSplit(m);
+  else if (mode === "tx" && v) startTx(m);
   else startFile(vsrc);
   imageTestArm(m);
   barShow(4000);
@@ -1347,6 +1349,7 @@ function stopVideo() {
   needTap = false;
   pb.gen++;
   if (pb.mse) { mseStop(pb.mse); pb.mse = null; }
+  if (pb.tx) { txStop(pb.tx); pb.tx = null; }
   if (pb.split) { clearInterval(pb.split.timer); pb.split = null; }
   try { video.pause(); } catch (_) {}
   try { aud.pause(); } catch (_) {}
@@ -1371,7 +1374,8 @@ function exitVr() {
   }
   setMode("browser");
   hudHide();
-  if (gal.resume) { gal.resume = false; galShow(); }   // a gallery video: back to the gallery
+  if (theater.resume) { theater.resume = false; setTimeout(theaterOpen, 400); }   // a library video: back to Now showing
+  else if (gal.resume) { gal.resume = false; galShow(); }   // a gallery video: back to the gallery
   else if (fromDesktop) launcherToggle(true);          // the desktop: back Home
 }
 function failToBrowser(title, text) {            // the v1 error card: back to the browser, keep the position
@@ -1543,6 +1547,156 @@ async function mseOpen(S) {
   S.ready = true;
   S.timer = setInterval(() => mseTick(S), 250);
   msePump(S);
+}
+// ── Converted streams ("tx": MKV, WEBRip, HEVC, AC3 ... from the laptop's Gallery). The laptop sends fragmented
+// MP4 (H.264 + AAC) from any point in the video; the phone feeds it to MediaSource. A jump outside what is loaded
+// restarts the stream there; ~1 minute is kept ahead, old parts are dropped (long films on small phones).
+function startTx(m) {
+  if (!MSC) { failToBrowser("This phone can't play converted video", "no MediaSource"); return; }
+  let ms;
+  try { ms = new MSC(); } catch (e) { failToBrowser("This phone can't play converted video", e.message); return; }
+  const managed = !!window.ManagedMediaSource && MSC === window.ManagedMediaSource;
+  const S = {ms, m, managed, sb: null, ctrl: null, gen: 0, q: [], done: false, dead: false, from: 0, timer: 0,
+             startSet: false, onSeek: null, fails: 0, stallAt: 0};
+  pb.mode = "tx"; pb.tx = S;
+  if (managed) { try { video.disableRemotePlayback = true; } catch (_) {} }
+  ms.addEventListener("sourceopen", () => {
+    if (S.dead) return;
+    try {
+      if (m.duration > 0) ms.duration = m.duration;
+      S.sb = ms.addSourceBuffer(m.v.mime);
+      try { S.sb.mode = "segments"; } catch (_) {}
+      S.sb.addEventListener("updateend", () => {
+        if (window.__txlog) { const b = txBuffered(S); __txlog.push("ok " + (b && b.length ? b.start(0).toFixed(1) + "-" + b.end(b.length - 1).toFixed(1) : "-")); }
+        txAppend(S);
+      });
+      S.sb.addEventListener("error", () => { if (window.__txlog) __txlog.push("SB ERROR"); });
+    } catch (e) { failToBrowser("The phone could not play this video", ("codec: " + e.message).slice(0, 80)); return; }
+    txFetch(S, Math.max(0, pb.start || 0));
+    S.timer = setInterval(() => txTick(S), 500);
+  }, {once: true});
+  S.onSeek = () => txSeek(S);
+  video.addEventListener("seeking", S.onSeek);
+  video.muted = false;
+  video.src = URL.createObjectURL(ms);
+  armRvfc();
+  playVideo();
+}
+function txStop(S) {
+  S.dead = true; S.gen++;
+  clearInterval(S.timer);
+  if (S.ctrl) { try { S.ctrl.abort(); } catch (_) {} }
+  if (S.onSeek) video.removeEventListener("seeking", S.onSeek);
+}
+const txBuffered = (S) => { try { return S.sb ? S.sb.buffered : null; } catch (_) { return null; } };
+function txRangeAt(S, t) {                       // [start, end] of the loaded part containing t (or null)
+  const b = txBuffered(S);
+  if (b) for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 0.3 && t <= b.end(i) + 0.3) return [b.start(i), b.end(i)];
+  return null;
+}
+function txAhead(S) { const r = txRangeAt(S, video.currentTime); return r ? r[1] - video.currentTime : 0; }
+const txIdle = (S) => new Promise((res) => {
+  const chk = () => (!S.sb || !S.sb.updating || S.dead) ? res() : setTimeout(chk, 30);
+  chk();
+});
+async function txFetch(S, t) {
+  const gen = ++S.gen;
+  if (S.ctrl) { try { S.ctrl.abort(); } catch (_) {} }
+  S.q = []; S.done = false; S.from = t; S.lastData = performance.now();
+  const ctrl = S.ctrl = new AbortController();
+  await txIdle(S);
+  if (gen !== S.gen || S.dead) return;
+  if (window.__txlog) __txlog.push("gen" + gen + " idle, ms " + S.ms.readyState);
+  try { if (S.ms.readyState === "open") S.sb.abort(); } catch (_) {}   // a new stream starts with its own header
+  let res;
+  try {
+    const src = withKey(S.m.v.src);
+    res = await fetch(src + (src.includes("?") ? "&" : "?") + "t=" + t.toFixed(2), {signal: ctrl.signal});
+    if (!res.ok) throw new Error("HTTP " + res.status);
+  } catch (e) {
+    if (gen !== S.gen || S.dead || (e && e.name === "AbortError")) return;
+    if (++S.fails > 3) { failToBrowser("The laptop could not convert this video", String(e && e.message || e).slice(0, 80)); return; }
+    setTimeout(() => { if (gen === S.gen && !S.dead) txFetch(S, t); }, 1500);
+    return;
+  }
+  const rd = res.body.getReader();
+  rd.closed.catch(() => {});                     // an aborted stream (a jump) is not an error
+  if (window.__txlog) __txlog.push("gen" + gen + " response");
+  for (;;) {
+    // back-pressure: at most ~2 MB waiting and ~1 minute loaded ahead (the laptop waits, the phone's memory stays small)
+    while (gen === S.gen && !S.dead && (txQueued(S) > 2e6 || (txAhead(S) > 60 && S.q.length === 0)))
+      await new Promise((r) => setTimeout(r, 250));
+    if (gen !== S.gen || S.dead) { try { rd.cancel(); } catch (_) {} return; }
+    let r;
+    try { r = await rd.read(); } catch (_) { return; }
+    if (gen !== S.gen || S.dead) { try { rd.cancel(); } catch (_) {} return; }
+    if (r.done) { S.done = true; txAppend(S); return; }
+    S.fails = 0; S.lastData = performance.now();
+    S.q.push(r.value);
+    txAppend(S);
+  }
+}
+const txQueued = (S) => { let n = 0; for (const c of S.q) n += c.byteLength; return n; };
+function txAppend(S) {
+  if (S.dead || !S.sb || S.sb.updating) return;
+  if (!S.q.length) {
+    if (S.done && S.ms.readyState === "open" && S.m.duration > 0) {
+      const r = txRangeAt(S, video.currentTime);
+      if (r && r[1] >= S.m.duration - 1.5) { try { S.ms.endOfStream(); } catch (_) {} }   // reached the end of the file
+    }
+    return;
+  }
+  // at most ~512 KB per append (big appends fail or take long on small phones and hold memory twice)
+  let n = 0, k = 0;
+  while (k < S.q.length && (k === 0 || n + S.q[k].byteLength <= 512 * 1024)) n += S.q[k++].byteLength;
+  if (k === 1 && S.q[0].byteLength > 512 * 1024) {                 // one big read: append it in pieces
+    const big = S.q[0]; S.q[0] = big.subarray(512 * 1024); S.q.unshift(big.subarray(0, 512 * 1024)); n = 512 * 1024;
+  }
+  const parts = S.q.splice(0, k);
+  const buf = parts.length === 1 ? parts[0] : new Uint8Array(n);
+  if (parts.length > 1) { let o = 0; for (const c of parts) { buf.set(c, o); o += c.byteLength; } }
+  try { S.sb.appendBuffer(buf); }
+  catch (e) {
+    S.q.unshift(buf);
+    if (window.__txlog) __txlog.push("append error " + (e && e.name));
+    if (e && e.name === "QuotaExceededError") {   // full: drop what is well behind / far ahead, then try again
+      const cur = video.currentTime, b = txBuffered(S);
+      try {
+        if (b && b.length && b.start(0) < cur - 5) S.sb.remove(0, cur - 5);
+        else if (b && b.length && b.end(b.length - 1) > cur + 30) S.sb.remove(cur + 30, Infinity);
+        else setTimeout(() => txAppend(S), 500);
+      } catch (_) { setTimeout(() => txAppend(S), 500); }
+    } else { console.warn("tx append:", e && e.message); S.q = []; }
+    return;
+  }
+  if (!S.startSet && pb.start > 0.5) {           // continue watching: jump to the saved position once data is in
+    S.startSet = true;
+    setTimeout(() => { try { if (Math.abs(video.currentTime - pb.start) > 1) video.currentTime = pb.start; } catch (_) {} }, 50);
+  } else S.startSet = true;
+}
+function txSeek(S) {                             // a jump: inside (or just ahead of) what loads now = nothing to do
+  if (S.dead) return;
+  const t = video.currentTime;
+  if (txRangeAt(S, t)) return;
+  const r = txRangeAt(S, S.from);
+  if (!S.done && r && t > r[0] && t < r[1] + 6) return;     // the stream gets there in a moment
+  if (!S.done && !r && Math.abs(t - S.from) < 4) return;    // it is just starting there
+  txFetch(S, Math.max(0, t - 0.5));
+}
+function txTick(S) {
+  if (S.dead || !S.sb) return;
+  const cur = video.currentTime;
+  if (!S.sb.updating) {                          // keep ~30 s behind the playhead, drop the rest
+    const b = txBuffered(S);
+    if (b && b.length && b.start(0) < cur - 40) { try { S.sb.remove(0, cur - 30); } catch (_) {} }
+  }
+  // stuck: the stream ended without reaching the playhead, or the laptop sent nothing for 20 s (a conversion
+  // needs a few seconds before its first picture: that is not a stall)
+  const now = performance.now();
+  if (!video.paused && video.readyState < 3 && !txRangeAt(S, cur) && (S.done || now - S.lastData > 20000)) {
+    if (!S.stallAt) S.stallAt = now;
+    else if (now - S.stallAt > 3000) { S.stallAt = 0; txFetch(S, Math.max(0, cur - 0.5)); }
+  } else S.stallAt = 0;
 }
 function mseFail(S, e) {
   if (S.dead || !pb.mse || pb.mse !== S) return;
@@ -2503,6 +2657,25 @@ function updatePointer(R) {
     return;
   }
   if (gal.viewing) { state.ptr = null; state.ptrHit = null; return; }   // nothing to point at on a picture
+  if (theater.menu && !launcher.open) {           // T2: the settings card, then the Now showing tiles
+    state.ptr = null;
+    let h = hitQuad(theaterMenuQuad(), o, dir);
+    if (h) {
+      const row = Math.floor((h.v * 520 - 114) / 110);
+      if (row >= 0 && row < THEATER_ROWS) { theater.zone = "menu"; theater.hi = row; }
+      state.ptrTarget = "theater"; state.ptrHit = {p: h.p, t: h.t}; return;
+    }
+    h = hitQuad(theaterScreenQuad(), o, dir);
+    if (h) {
+      const py = h.v * 720;
+      if (py > 110) {
+        const i = Math.floor((py - 110) / 298) * LIB_COLS + Math.min(LIB_COLS - 1, Math.floor(h.u * LIB_COLS));
+        if (i < theater.lib.length) { theater.zone = "lib"; theater.li = i; }
+      }
+      state.ptrTarget = "theater"; state.ptrHit = {p: h.p, t: h.t};
+    }
+    return;
+  }
   if (launcher.open) {                           // the planets take the gaze; nothing behind them is pointed at
     const h = launcherGaze(o, dir);
     if (h) { state.ptrTarget = "launcher"; state.ptrHit = {p: h.p, t: h.t}; }
@@ -3110,7 +3283,7 @@ function launcherToggle(on) {
   if (on) {
     launcher.yaw = headYawOf(currentRotation());
     if (gal.open) galHide();
-    theater.menu = false;
+    theater.menu = false; theater.active = false; theater.resume = false;
     if (gal.viewing) { gal.viewing = null; setMode("browser"); send({t: "gallery", action: "recast"}); }
     launcher.hi = -1; launcher.hiSrc = "";
     launcher.vel = 0; launcher.snap = Math.round(launcher.spin / ORBIT_STEP) * ORBIT_STEP;
@@ -3464,6 +3637,7 @@ function galViewClose() {
 // seating = chairs / grass / empty (the Theater planet's menu; remembered). The room takes the colour of the
 // screen. "Room for all videos" = it also appears for browser / YouTube / gallery videos on the big screen.
 const theater = {seat: "chairs", forAll: true, menu: false, a: 0, hi: 0, yaw: 0, tint: [0.55, 0.58, 0.7],
+                 lib: [], zone: "lib", li: 0, libBusy: false, thumbs: new Map(), active: false, resume: false,
                  tintT: [0.55, 0.58, 0.7], sampledAt: 0, tex: null, fb: null, ui: null, scr: null};
 try { const t = JSON.parse(localStorage.getItem("vrb_theater") || "{}");
       if (["chairs", "grass", "empty"].includes(t.seat)) theater.seat = t.seat;
@@ -3473,7 +3647,7 @@ const ROOM = {eye: 1.2, slope: 0.29, ceil: 3.4, back: 2.5};      // eye 1.2 m ab
 function theaterSave() { try { localStorage.setItem("vrb_theater", JSON.stringify({seat: theater.seat, forAll: theater.forAll})); } catch (_) {} }
 function theaterWanted() {
   if (theater.menu) return true;
-  return theater.forAll && ((state.mode === "vr" && isCinema(state.proj)) || state.mode === "screen");
+  return (theater.forAll || theater.active) && ((state.mode === "vr" && isCinema(state.proj)) || state.mode === "screen");
 }
 function roomTex(w, h, draw) {                   // a repeating canvas texture, drawn once
   const c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -3634,22 +3808,86 @@ function theaterSample(now) {
   }
   theater.tintT = col;
 }
-// the screen while nothing plays (menu open)
+// ── T2: Now showing on the big screen: what you watched (continue watching first), 3 x 2 tiles
+const LIB_COLS = 3, LIB_N = 6;
+function theaterLoad() {
+  theater.libBusy = true;
+  fetch(`/theater/list?k=${encodeURIComponent(KEY)}`).then((r) => r.json()).then((d) => {
+    const items = (d.items || []).filter((e) => e.kind === "gallery" || e.kind === "web");
+    const cont = items.filter((e) => !e.done && e.pos > Math.min(20, 1 + (e.dur || 0) * 0.05)), rest = items.filter((e) => !cont.includes(e));
+    theater.lib = [...cont.map((e) => ({...e, cont: true})), ...rest].slice(0, LIB_N);
+    theater.li = clamp(theater.li, 0, Math.max(0, theater.lib.length - 1));
+  }).catch(() => {}).then(() => { theater.libBusy = false; if (theater.scr) theater.scr.key = ""; });
+}
+function theaterThumb(e) {
+  let t = theater.thumbs.get(e.key);
+  if (!t) {
+    t = {img: new Image(), ok: false};
+    t.img.onload = () => { t.ok = true; if (theater.scr) theater.scr.key = ""; };
+    t.img.src = `/theater/thumb?k=${encodeURIComponent(KEY)}&key=${encodeURIComponent(e.key)}`;
+    theater.thumbs.set(e.key, t);
+  }
+  return t.ok ? t.img : null;
+}
+const fmtMin = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+                        return h ? `${h} h ${m} min` : m ? `${m} min` : `${s % 60} s`; };
 function theaterScreenDraw() {
-  if (theater.scr) return;
-  const U = theater.scr = uiCanvas(1280, 720), g = U.g;
+  const U = theater.scr || (theater.scr = uiCanvas(1280, 720)), g = U.g;
+  const thumbs = theater.lib.map(theaterThumb);
+  const key = [theater.lib.map((e) => e.key + e.pos).join(), theater.li, theater.zone, theater.libBusy,
+               thumbs.map((t) => t ? 1 : 0).join("")].join("|");
+  if (U.key === key) return;
+  U.key = key;
   const gr = g.createLinearGradient(0, 0, 0, 720); gr.addColorStop(0, "#0c1220"); gr.addColorStop(1, "#05070d");
   g.fillStyle = gr; g.fillRect(0, 0, 1280, 720);
-  g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillStyle = "#f2f5fa"; g.font = `700 110px ${FONT}`; g.fillText("Theater", 640, 300);
-  g.fillStyle = "#8a96ad"; g.font = `500 44px ${FONT}`; g.fillText("Now showing: pick something to watch", 640, 420);
+  g.textBaseline = "middle"; g.textAlign = "left";
+  g.fillStyle = "#f2f5fa"; g.font = `700 52px ${FONT}`; g.fillText("Now showing", 48, 62);
+  g.textAlign = "right"; g.fillStyle = "#8a96ad"; g.font = `500 28px ${FONT}`;
+  g.fillText("A = play   X = remove   d-pad down = settings", 1232, 64);
+  if (!theater.lib.length) {
+    g.textAlign = "center"; g.fillStyle = "#8a96ad"; g.font = `500 38px ${FONT}`;
+    g.fillText(theater.libBusy ? "Loading…" : "Nothing watched yet", 640, 330);
+    if (!theater.libBusy) { g.font = `400 30px ${FONT}`;
+      g.fillText("Play a video from the Gallery or the browser: it appears here to continue", 640, 390); }
+  }
+  const tw = 1280 / LIB_COLS, th = 290;
+  theater.lib.forEach((e, i) => {
+    const x = (i % LIB_COLS) * tw, y = 110 + Math.floor(i / LIB_COLS) * (th + 8), on = theater.zone === "lib" && theater.li === i;
+    const ix = x + 18, iy = y + 10, iw = tw - 36, ih = Math.round(iw * 9 / 16);
+    g.fillStyle = on ? "#1d2a44" : "#111723"; rr(g, x + 8, y, tw - 16, th, 16); g.fill();
+    if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 6; g.stroke(); }
+    const img = thumbs[i];
+    g.save(); rr(g, ix, iy, iw, ih, 10); g.clip();
+    if (img) {
+      const s = Math.max(iw / img.naturalWidth, ih / img.naturalHeight), sw = iw / s, sh = ih / s;
+      g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, ix, iy, iw, ih);
+    } else { g.fillStyle = "#1a2233"; g.fillRect(ix, iy, iw, ih); }
+    g.restore();
+    if (e.dur > 0) {                             // how far you got
+      g.fillStyle = "rgba(0,0,0,.6)"; g.fillRect(ix, iy + ih - 8, iw, 8);
+      g.fillStyle = e.done ? "#6b778c" : "#e5484d"; g.fillRect(ix, iy + ih - 8, iw * clamp(e.pos / e.dur, 0, 1), 8);
+    }
+    if (e.cont) {
+      g.fillStyle = "rgba(10,14,24,.85)"; rr(g, ix + 10, iy + 10, 150, 38, 10); g.fill();
+      g.fillStyle = "#ffd23a"; g.font = `600 24px ${FONT}`; g.textAlign = "left"; g.fillText("Continue", ix + 24, iy + 30);
+    }
+    g.textAlign = "left"; g.fillStyle = on ? "#fff" : "#d5dceb"; g.font = `600 28px ${FONT}`;
+    g.fillText(fitText(g, e.title, iw), ix, iy + ih + 26);
+    g.fillStyle = "#8a96ad"; g.font = `400 22px ${FONT}`;
+    const left = e.dur > 0 ? (e.done ? "watched" : fmtMin(e.dur - e.pos) + " left") : (e.pos > 20 ? "at " + fmtMin(e.pos) : "");
+    g.fillText((e.kind === "gallery" ? "Laptop file" : "Web") + (left ? "  ·  " + left : ""), ix, iy + ih + 56);
+  });
   uploadTex(U.T, U.c, 1280, 720);
+}
+function theaterScreenQuad() {                   // flat, in front of the curved screen
+  const C = cinemaParams(16 / 9), w = 2 * C.d * Math.sin(Math.min(1.4, C.w / C.d / 2));
+  return {M: I3, c: [0, C.y, -C.d * 0.98], w, h: C.h};
 }
 // the menu card: seating, room for all videos, watch from the Gallery
 const THEATER_ROWS = 3;
 function theaterMenuDraw() {
   const U = theater.ui || (theater.ui = uiCanvas(1024, 520)), g = U.g;
-  const key = [theater.seat, theater.forAll, theater.hi].join("|");
+  const key = [theater.seat, theater.forAll, theater.hi, theater.zone].join("|");
   if (U.key === key) return;
   U.key = key;
   g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 1024, 520);
@@ -3659,25 +3897,45 @@ function theaterMenuDraw() {
   const rows = [["Seating", "◀ " + SEAT_NAMES[theater.seat] + " ▶"], ["Room for all videos", theater.forAll ? "◀ On ▶" : "◀ Off ▶"],
                 ["Watch from the Gallery", "A ▶"]];
   rows.forEach(([l, v], i) => {
-    const y = 160 + i * 110, on = theater.hi === i;
+    const y = 160 + i * 110, on = theater.zone === "menu" && theater.hi === i;
     g.fillStyle = on ? "#1d2a44" : "#121826"; rr(g, 24, y - 46, 976, 92, 18); g.fill();
     if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 5; g.stroke(); }
     g.textAlign = "left"; g.fillStyle = "#dfe6f2"; g.font = `600 42px ${FONT}`; g.fillText(l, 56, y);
     g.textAlign = "right"; g.fillStyle = "#ffd23a"; g.fillText(v, 968, y);
   });
   g.textAlign = "left"; g.fillStyle = "#8a96ad"; g.font = `500 30px ${FONT}`;
-  g.fillText("d-pad: choose / change   R3 = screen distance & size   B = close", 40, 488);
+  g.fillText("d-pad: choose / change (up = Now showing)   R3 = screen   B = close", 40, 488);
   uploadTex(U.T, U.c, 1024, 520);
 }
-function theaterMenuQuad() { return quadAt(theater.yaw, -16 * deg, 1.7, 1.0, 0.508); }
+function theaterMenuQuad() { return quadAt(theater.yaw, -31 * deg, 1.6, 0.9, 0.457); }   // below Now showing
 function theaterOpen() {
   if (state.mode === "vr" || state.mode === "screen") exitVr();
   if (gal.open) galHide();
-  theater.menu = true; theater.hi = 0;
+  theater.menu = true; theater.hi = 0; theater.zone = "lib"; theater.active = true;
   theater.yaw = headYawOf(currentRotation());
-  hudShow({title: "Theater", text: "Seating: chairs, grass or empty.  B = close"}, 2500);
+  theaterLoad();
+}
+function theaterPlay(e) {
+  theater.menu = false; theater.active = true; theater.resume = true;
+  send({t: "theater", action: "play", key: e.key});
+  hudShow({title: e.title, text: e.cont ? "Continuing where you stopped…" : "Getting the video ready…"}, 4000);
 }
 function theaterButton(b) {
+  if (theater.zone === "lib") {                  // Now showing: 3 x 2 tiles
+    const n = theater.lib.length;
+    if (b === 13 || b === 14) theater.li = clamp(theater.li + (b === 14 ? 1 : -1), 0, Math.max(0, n - 1));
+    else if (b === 11) theater.li = Math.max(0, theater.li - LIB_COLS);
+    else if (b === 12) {
+      if (theater.li + LIB_COLS < n) theater.li += LIB_COLS; else { theater.zone = "menu"; theater.hi = 0; }
+    } else if (b === 0) { if (theater.lib[theater.li]) theaterPlay(theater.lib[theater.li]); else { theater.zone = "menu"; theater.hi = 2; } }
+    else if (b === 2) {
+      const e = theater.lib[theater.li];
+      if (e) { send({t: "theater", action: "forget", key: e.key}); theater.lib.splice(theater.li, 1); theater.li = clamp(theater.li, 0, Math.max(0, theater.lib.length - 1)); }
+    } else if (b === 1) { theater.menu = false; theater.active = false; launcherToggle(true); }
+    if (!n && b === 12) theater.zone = "menu";
+    return;
+  }
+  if (b === 11 && theater.hi === 0) { theater.zone = "lib"; return; }
   if (b === 11 || b === 12) theater.hi = clamp(theater.hi + (b === 12 ? 1 : -1), 0, THEATER_ROWS - 1);
   else if (b === 13 || b === 14 || (b === 0 && theater.hi < 2)) {
     const d = b === 13 ? -1 : 1;
@@ -3685,7 +3943,7 @@ function theaterButton(b) {
     else if (theater.hi === 1) theater.forAll = !theater.forAll;
     theaterSave();
   } else if (b === 0 && theater.hi === 2) { theater.menu = false; galShow(); }
-  else if (b === 1) { theater.menu = false; launcherToggle(true); }   // B = back Home
+  else if (b === 1) { theater.menu = false; theater.active = false; launcherToggle(true); }   // B = back Home
 }
 
 // ── Lens settings card (View button): drawn in 3D, so each eye sees it; it follows the head, so it stays in
@@ -3784,10 +4042,8 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
     drawRoom(VP);
     if (theater.menu && state.mode === "browser") {           // the screen while nothing plays (seats: below)
       theaterScreenDraw();
-      const C = cinemaParams(16 / 9);
-      bindTex(theater.scr.T); gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, theater.a);
       gl.uniformMatrix4fv(U.uVP, false, VP);
-      drawMesh(QUAD, modelRS(I3, [C.d * Math.sin(Math.min(1.4, C.w / C.d / 2)), C.h / 2, 1], [0, C.y, -C.d * 0.98]));
+      drawUiQuad(theater.scr.T, theaterScreenQuad(), theater.a);
     }
   }
   // video
@@ -3878,6 +4134,11 @@ function frame(t) {
   bar.a = approach(bar.a, barVisible() ? 1 : 0, dt, 0.05);
   launcher.a = approach(launcher.a, launcher.open ? 1 : 0, dt, 0.08);
   gal.a = approach(gal.a, gal.open ? 1 : 0, dt, 0.08);
+  if (state.mode === "vr" && pb.vid && now - (theater.vposAt || 0) > 10000 && !String(pb.srcKey || "").startsWith("blob:")) {
+    theater.vposAt = now;
+    const d = mediaDuration();
+    send({t: "vpos", time: +videoPos().toFixed(1), dur: isFinite(d) && d > 0 ? +d.toFixed(1) : null});
+  }
   theater.a = approach(theater.a, theaterWanted() ? 1 : 0, dt, 0.35);
   if (theater.a < 0.003) theater.a = 0;
   if (theater.a > 0) {

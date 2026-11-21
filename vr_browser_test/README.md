@@ -122,11 +122,19 @@ Start again closes it.
   with **Choose…**) take the phone out and **tap the screen**: the phone's own photo picker opens (browsers only
   open it from a real touch). Pick, put the phone back. The files never leave the phone; the list is forgotten
   when the page reloads.
+- **Any video file in the Gallery**: MP4 / WebM play as they are. MKV, WEBRips, AVI, TS, WMV ... and files
+  with HEVC (x265), 10-bit picture or AC3 / E-AC3 / DTS sound are streamed by the laptop as MP4 the phone can
+  play: an H.264 picture is only repacked (very light), anything else is converted to H.264 by the laptop's
+  Intel GPU while it plays (a few seconds to start). Jumping anywhere works (the stream restarts there).
 - **Theater**: a modern dark cinema around the big screen: a starry ceiling, dark slat walls with light strips,
   and the room picks up the colours of what is playing. A menu in front of you: **Seating** (Chairs / Grass /
   Empty, ◀ ▶), **Room for all videos** (On: browser, YouTube and gallery videos on the big screen play in the
   cinema too; Off: only here), **Watch from the Gallery**. R3 = screen distance and size, B = close.
-  Choices are remembered. ("Now showing" / continue watching comes next.)
+  Choices are remembered.
+  **Now showing** on the big screen: the videos you watched (gallery files and web videos; never Tor windows),
+  unfinished ones first with **Continue** and a progress bar. A = play from where you stopped (watched to the
+  end: from the start), B in the video = back to Now showing, X = remove it from the list, d-pad down = the
+  settings card. Kept in `cache\watch.json`.
 - **Games**: coming soon.
 
 The phone draws the planets itself, so they cost the laptop nothing. **B in an app** (Gallery, Theater, Desktop)

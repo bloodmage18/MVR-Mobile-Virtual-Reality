@@ -17,7 +17,8 @@ CONFIG = HERE / "gallery.json"
 THUMBS = HERE / "cache" / "thumbs"
 THUMB_PX = 384
 IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
-VIDEOS = {".mp4", ".m4v", ".mov", ".webm", ".mkv"}
+VIDEOS = {".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".ts", ".m2ts", ".mts", ".wmv", ".flv", ".mpg", ".mpeg",
+          ".3gp", ".ogv", ".vob"}
 PLAIN_IMAGES = {".jpg", ".jpeg", ".png", ".webp", ".gif"}   # the phone shows these as they are
 MAX_VIEW_PX = 4096                                          # bigger photos are scaled down for the phone
 MAX_ITEMS = 5000
@@ -235,3 +236,81 @@ def video_size(path: Path, ffprobe: str | None) -> tuple[int, int]:
         return int(s.get("width") or 0), int(s.get("height") or 0)
     except Exception:
         return 0, 0
+
+
+def probe(path: Path, ffprobe: str | None) -> dict:
+    """What is inside a video file: {"v": codec, "pix", "profile", "level", "w", "h", "a": codec or None, "dur"}."""
+    out = {"v": None, "pix": "", "profile": "", "level": 0, "w": 0, "h": 0, "a": None, "dur": 0.0}
+    if not ffprobe:
+        return out
+    try:
+        r = subprocess.run([ffprobe, "-v", "error", "-show_entries",
+                            "stream=index,codec_type,codec_name,pix_fmt,profile,level,width,height,disposition:"
+                            "format=duration", "-of", "json", str(path)],
+                           capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
+        d = json.loads(r.stdout or "{}")
+    except Exception:
+        return out
+    vids = [s for s in d.get("streams") or [] if s.get("codec_type") == "video"
+            and not (s.get("disposition") or {}).get("attached_pic")]
+    auds = [s for s in d.get("streams") or [] if s.get("codec_type") == "audio"]
+    if vids:
+        v = vids[0]
+        out.update(v=v.get("codec_name"), pix=v.get("pix_fmt") or "", profile=v.get("profile") or "",
+                   level=int(v.get("level") or 0), w=int(v.get("width") or 0), h=int(v.get("height") or 0))
+    if auds:
+        a = next((s for s in auds if (s.get("disposition") or {}).get("default")), auds[0])
+        out["a"] = a.get("codec_name")
+        out["a_index"] = a.get("index")
+    try:
+        out["dur"] = float((d.get("format") or {}).get("duration") or 0)
+    except (TypeError, ValueError):
+        pass
+    return out
+
+
+def plan(path: Path, info: dict) -> str:
+    """How the phone gets this file: "direct" (it plays the file as it is), "copy" (H.264 picture repacked as MP4,
+    sound to AAC: light) or "convert" (the picture is converted to H.264 by the laptop's GPU)."""
+    ext = path.suffix.lower()
+    v, a, pix = info.get("v"), info.get("a"), info.get("pix") or ""
+    eight_bit = pix in ("yuv420p", "yuvj420p", "")
+    if ext in (".mp4", ".m4v", ".mov") and v == "h264" and eight_bit and a in (None, "aac", "mp3"):
+        return "direct"
+    if ext == ".webm" and v in ("vp8", "vp9", "av1") and a in (None, "opus", "vorbis"):
+        return "direct"
+    if v == "h264" and eight_bit:
+        return "copy"
+    return "convert"
+
+
+def avc_codec(info: dict) -> str:
+    """The avc1.PPCCLL string of an H.264 stream (for the phone's MediaSource)."""
+    prof = {"baseline": 0x42, "constrained baseline": 0x42, "main": 0x4D, "high": 0x64}.get(
+        str(info.get("profile") or "").lower(), 0x64)
+    lvl = int(info.get("level") or 40) or 40
+    return f"avc1.{prof:02X}00{min(lvl, 0x33):02X}"
+
+
+def tx_command(ffmpeg: str, path: Path, how: str, start: float, info: dict, encoder: str = "qsv") -> list[str]:
+    """Fragmented MP4 from `start` on (timestamps kept, so the phone puts it at the right place in the timeline)."""
+    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
+    if start > 0.5:
+        cmd += ["-ss", f"{start:.3f}"]
+    cmd += ["-copyts", "-i", str(path), "-map", "0:v:0"]
+    if info.get("a"):
+        cmd += ["-map", f"0:{info['a_index']}" if info.get("a_index") is not None else "0:a:0"]
+    if how == "copy":
+        cmd += ["-c:v", "copy"]
+    elif encoder == "qsv":
+        cmd += ["-vf", "scale='min(1920,iw)':-2,format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
+                "-profile:v", "high", "-level", "41", "-b:v", "8M", "-maxrate", "10M", "-g", "48", "-bf", "0"]
+    else:
+        cmd += ["-vf", "scale='min(1920,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
+                "-profile:v", "high", "-level", "41", "-crf", "21", "-g", "48", "-bf", "0"]
+    if info.get("a"):
+        cmd += ["-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+    return cmd + ["-sn", "-dn", "-avoid_negative_ts", "disabled", "-f", "mp4",
+                  # frag_discont: the fragments keep the file's real times (else the muxer restarts them at 0)
+                  "-movflags", "frag_keyframe+empty_moov+default_base_moof+frag_discont", "-frag_duration", "2000000",
+                  "pipe:1"]

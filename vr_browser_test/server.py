@@ -1243,6 +1243,8 @@ class VRBrowser:
         self.video_msg: dict | None = None            # last "ready"/"screen" message (for reconnects)
         self.video_session = ""
         self.fs_screen = False                        # screen mode because the site went full screen (B2)
+        self.hist_src: tuple[str, str] | None = None  # T2: what the next "ready" video is (gallery file)
+        self.hist_key: str | None = None              # T2: the library entry of the video playing now
         self.desk: "Desktop | None" = None             # B3: the laptop's mouse / keyboard while on the desktop
         self.fs_ignore_off = 0.0                      # Tor: our own exitFullscreen (real -> page-filling) until then
         self.resolve_task: asyncio.Task | None = None
@@ -2181,6 +2183,19 @@ class VRBrowser:
             if m.get("action") == "start" and not HEADLESS:
                 await self.enter_desktop()
             return
+        if t == "vpos":                                 # T2: where the phone is in the video (every 10 s)
+            if self.hist_key and self.mode == "vr":
+                import theater_lib
+                theater_lib.position(self.hist_key, m.get("time"), m.get("dur"))
+            return
+        if t == "theater":
+            if m.get("action") == "play":
+                await self.theater_play(m.get("key"))
+            elif m.get("action") == "forget":
+                import theater_lib
+                theater_lib.forget(str(m.get("key") or ""))
+                await client.text({"t": "theater", "changed": True})
+            return
         if t == "gallery":
             if m.get("action") == "play":
                 await self.gallery_play(m.get("r"), m.get("p"))
@@ -2831,6 +2846,57 @@ class VRBrowser:
         await self._send_ready(mid, "file", key, str(hit.get("title") or title), start, None, vdesc, None, det,
                                f"{w}x{h} (cached file)")
 
+    def _hist_started(self, key: str | None, title: str, start: float, dur) -> None:
+        """T2: the theater library remembers this video (a gallery file or the browser page; never Tor)."""
+        import hashlib
+        import theater_lib
+        src, self.hist_src = self.hist_src, None
+        self.hist_key = None
+        if src is None:
+            tab = self.sess_tab.get(self.video_session) or self.tab
+            page = self.resolve_top or self.url
+            if tab is None or tab.tor or not page.startswith("http"):
+                return
+            src = ("web", page)
+        k = key or (src[0] + "_" + hashlib.sha1(src[1].encode()).hexdigest()[:16])
+        with contextlib.suppress(Exception):
+            theater_lib.started(k, title, src[0], src[1], start, dur)
+            self.hist_key = k
+
+    async def theater_play(self, key) -> None:
+        """T2: Now showing -> resume a video where it was left."""
+        import theater_lib
+        e = theater_lib.get(str(key or ""))
+        if e is None:
+            await self.toast("That video is no longer in the list")
+            return
+        pos = float(e.get("pos") or 0)
+        if e.get("dur") and pos > float(e["dur"]) - theater_lib.end_margin(float(e["dur"])):
+            pos = 0.0                                        # watched to the end: from the start
+        if e["kind"] == "gallery":
+            path = Path(e["src"])
+            if not path.is_file():
+                await self.toast("That file is gone from the laptop")
+                return
+            await self.gallery_play_path(path, pos)
+            return
+        if self.tab is None or self.tab.tor:
+            await self.toast("Switch to a normal window first (not a Tor window)")
+            return
+        if self.mode != "browse":
+            await self.leave_video(None)
+        url, before = e["src"], self.url
+        if before.split("#")[0] != url.split("#")[0]:
+            await self._navigate(url, self.session)
+            for _ in range(40):                              # the page moved before the lookup starts (otherwise
+                if self.url != before:                       # the move would cancel the lookup)
+                    break
+                await asyncio.sleep(0.2)
+            await asyncio.sleep(0.8)
+        log(f"[theater] resume {e['title'][:60]} at {pos:.0f}s")
+        self.start_resolve({"page": url, "top": True, "src": "", "t": pos, "session": self.session,
+                            "title": e["title"], "user": True})
+
     async def _send_ready(self, mid: str, mode: str, key: str | None, title: str, start: float, dur,
                           vdesc: dict, adesc: dict | None, det: dict, fmt: str) -> None:
         if key:
@@ -2845,6 +2911,7 @@ class VRBrowser:
                "image_test": det["projection_source"] in ("title", "guess"), "format": fmt}
         self.mode = "vr"
         self.video_msg = msg
+        self._hist_started(key, title, start, dur)
         await self.broadcast(msg)
         await self.update_cast()                            # page picture not needed while the phone plays
         log(f"[video] READY ({mode}): {title[:60]} | {fmt} | {det['projection']} ({det['projection_source']}) "
@@ -2987,6 +3054,12 @@ class VRBrowser:
         if path is None or not path.is_file() or gallery.kind(path) != "vid":
             await self.toast("That video is not in the gallery folders")
             return
+        await self.gallery_play_path(path, 0.0)
+
+    async def gallery_play_path(self, path: Path, start: float) -> None:
+        import hashlib
+        import gallery
+        from video_resolve import PROJECTIONS, STEREO_OF, find_ffmpeg, find_ffprobe, guess_projection, read_meta
         if self.mode != "browse":
             await self.leave_video(None)
         w, h = await asyncio.to_thread(gallery.video_size, path, find_ffprobe(find_ffmpeg()))
@@ -2999,11 +3072,29 @@ class VRBrowser:
             src = "guess"
         det = {"projection": proj, "stereo": STEREO_OF.get(proj, "mono"), "projection_source": src,
                "mesh": False, "mesh_label": None}
-        mid = self._add_media({"f": {"kind": "file", "path": str(path)}})
-        vdesc = {"src": f"/media/{mid}/f?k={self.token}", "index": None, "mime": "video/mp4", "codec": "avc1",
-                 "w": w, "h": h, "fps": 30, "itag": None}
+        info = await asyncio.to_thread(gallery.probe, path, find_ffprobe(find_ffmpeg()))
+        how = gallery.plan(path, info)
         self.cur_play = None
-        await self._send_ready(mid, "file", key, path.stem, 0.0, None, vdesc, None, det, f"{w}x{h} (gallery)")
+        self.hist_src = ("gallery", str(path))
+        if how == "direct":
+            mid = self._add_media({"f": {"kind": "file", "path": str(path)}})
+            vdesc = {"src": f"/media/{mid}/f?k={self.token}", "index": None, "mime": "video/mp4", "codec": "avc1",
+                     "w": w, "h": h, "fps": 30, "itag": None}
+            await self._send_ready(mid, "file", key, path.stem, max(0.0, start), info.get("dur") or None, vdesc, None,
+                                   det, f"{w}x{h} (gallery)")
+            return
+        # MKV / WEBRip / HEVC / AC3 ...: the laptop streams it as fragmented MP4 (H.264 + AAC) from any point
+        mid = self._add_media({"tx": {"path": str(path), "how": how, "info": info, "enc": "qsv"}})
+        codec = gallery.avc_codec(info) if how == "copy" else "avc1.640029"
+        mime = f'video/mp4; codecs="{codec}' + (', mp4a.40.2"' if info.get("a") else '"')
+        if how == "convert":
+            w, h = min(w, 1920), round(h * min(1.0, 1920 / w)) if w else h
+        vdesc = {"src": f"/tx/{mid}?k={self.token}", "index": None, "mime": mime, "codec": codec,
+                 "w": w, "h": h, "fps": 30, "itag": None}
+        log(f"[video] {path.suffix} {info.get('v')}/{info.get('a')} {info.get('pix')}: "
+            f"{'repacked as MP4' if how == 'copy' else 'converted to H.264 (laptop GPU)'} while it streams")
+        await self._send_ready(mid, "tx", key, path.stem, max(0.0, start), info.get("dur") or None, vdesc, None,
+                               det, f"{w}x{h} ({'repacked' if how == 'copy' else 'converted'})")
 
     async def enter_desktop(self) -> None:
         """B3: Home -> Desktop planet: the laptop's screen on the big screen (Brave's picture stops meanwhile)."""
@@ -3044,6 +3135,10 @@ class VRBrowser:
             t = float(at) if at is not None else None
         except (TypeError, ValueError):
             t = None
+        if self.hist_key and t is not None and t >= 0:
+            import theater_lib
+            theater_lib.position(self.hist_key, t, force=True)
+        self.hist_key = None
         if t is not None and t >= 0:
             js += f" try {{ v.currentTime = {t:.3f}; }} catch (_) {{}}"
         js += " try { v.pause(); } catch (_) {} return true; })()"
@@ -3430,6 +3525,47 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             return Response(status_code=404)
         return Response(out.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
+    @app.get("/theater/list")
+    async def theater_list(request: Request):
+        if not key_ok(request.query_params.get("k")):
+            return Response(status_code=403)
+        import theater_lib
+        return JSONResponse({"items": theater_lib.listing()}, headers=nostore)
+
+    @app.get("/theater/thumb")
+    async def theater_thumb(request: Request):
+        """A gallery file: its preview; YouTube: the video's thumbnail (fetched once, kept in cache/thumbs)."""
+        if not key_ok(request.query_params.get("k")):
+            return Response(status_code=403)
+        import gallery
+        import theater_lib
+        from video_resolve import find_ffmpeg, youtube_id
+        e = theater_lib.get(request.query_params.get("key") or "")
+        if e is None:
+            return Response(status_code=404)
+        out = None
+        if e["kind"] == "gallery" and Path(e["src"]).is_file():
+            async with gallery_sem:
+                out = await asyncio.to_thread(gallery.thumb, Path(e["src"]), find_ffmpeg())
+        elif e["kind"] == "web" and youtube_id(e["src"]):
+            vid = youtube_id(e["src"])
+            out = gallery.THUMBS / f"yt_{vid}.jpg"
+            if not out.is_file():
+                def fetch() -> bool:
+                    try:
+                        with urllib.request.urlopen(f"https://i.ytimg.com/vi/{vid}/mqdefault.jpg", timeout=10) as r:
+                            data = r.read(2_000_000)
+                        gallery.THUMBS.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(data)
+                        return True
+                    except (OSError, ValueError):
+                        return False
+                if not await asyncio.to_thread(fetch):
+                    out = None
+        if out is None or not out.is_file():
+            return Response(status_code=404)
+        return Response(out.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     @app.get("/gallery/img")
     async def gallery_img(request: Request):
         if not key_ok(request.query_params.get("k")):
@@ -3443,6 +3579,59 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             return Response(status_code=415)
         mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(out.suffix.lower(), "image/jpeg")
         return Response(await asyncio.to_thread(out.read_bytes), media_type=mime, headers=nostore)
+
+    @app.get("/tx/{mid}")
+    async def media_tx(mid: str, request: Request):
+        """A gallery video the phone can't play as it is: fragmented MP4 from ?t= seconds on, made while it streams
+        (ffmpeg stops when the phone stops reading)."""
+        m, err = get_media(mid, request)
+        if err:
+            return err
+        ent = m.get("tx")
+        if not ent:
+            return Response(status_code=404)
+        import gallery
+        from video_resolve import find_ffmpeg
+        try:
+            t = max(0.0, float(request.query_params.get("t") or 0))
+        except ValueError:
+            t = 0.0
+        ff = find_ffmpeg()
+        if not ff:
+            return Response(status_code=500)
+        proc, first = None, b""
+        for _ in range(2):
+            proc = subprocess.Popen(gallery.tx_command(ff, Path(ent["path"]), ent["how"], t, ent["info"], ent["enc"]),
+                                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                                    creationflags=NO_WINDOW)
+            first = await asyncio.to_thread(proc.stdout.read, 65536)
+            if first or ent["how"] == "copy" or ent["enc"] != "qsv":
+                break
+            with contextlib.suppress(Exception):
+                proc.kill()
+            log("[video] the Intel GPU encoder did not start: converting on the CPU (slower)")
+            ent["enc"] = "x264"
+        if not first:
+            with contextlib.suppress(Exception):
+                proc.kill()
+            return Response(status_code=500)
+
+        async def chunks():
+            try:
+                yield first
+                while True:
+                    b = await asyncio.to_thread(proc.stdout.read, 256 * 1024)
+                    if not b:
+                        break
+                    yield b
+            finally:
+                with contextlib.suppress(Exception):
+                    proc.kill()
+
+        def stop() -> None:
+            with contextlib.suppress(Exception):
+                proc.kill()
+        return _CleanupStreamingResponse(chunks(), stop, media_type="video/mp4", headers=nostore)
 
     @app.websocket("/ws/desktop")
     async def ws_desktop(ws: WebSocket):
