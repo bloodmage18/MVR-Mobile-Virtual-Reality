@@ -1,0 +1,152 @@
+# Rendering and speed review
+
+**Date:** 2026-11-21 · **Scope:** the VR browser phone page (`vr_browser_test/web/index.html`), its laptop server (`vr_browser_test/server.py`, `gallery.py` and helpers), and the Godot streaming path (`bridge/`, `hmd.html`) · **Related:** [GPU_NVIDIA.md](GPU_NVIDIA.md), [DEVICES.md](DEVICES.md)
+
+Evidence tags as in DEVICES.md: **[TEST]** = measured on the laptop (simulated phone or isolated browser), **[LOG]** = from `vr_browser_test/perf.log`, **[CODE]** = read in the code and checked, **[EST]** = estimate, not measured.
+
+## Summary
+
+- The **Galaxy A08** is healthy: 90/90 fps in every mode, JavaScript under 2 ms per frame. [LOG]
+- The **iPhone 12** in VR video mode slid from 58 to 10 fps over one hotspot session, with JavaScript rising to 25–90 ms per frame. Browser mode stayed at about 30 fps afterwards, which looks like WebKit's 30 fps throttle (heat or Low Power Mode). [LOG]
+- The likely code cause is how each video frame is uploaded on Safari (Round 1, item 1). Those sessions ran an older build, so re-test.
+- **Laptop CPU** of 63–80% during A08 sessions isn't explained by Brave (under 1%) or the screencast. The perf log didn't record anything else until Round 1 item 5. [LOG]
+- The biggest laptop savings were **moving work from the CPU to the Intel GPU**: about 90% less CPU for window and desktop capture, and about 4× less for HEVC transcodes. [TEST]
+
+## Measured state before the review [LOG, perf.log, 2,194 samples]
+
+| Device | Mode | fps (of Hz) | JS ms/frame | p95 frame | Laptop CPU |
+|---|---|---|---|---|---|
+| Galaxy A08 | browser | 90.0 (90) | 0.5 | 11 ms | 75% |
+| Galaxy A08 | vr (video) | 89.8 (90) | 1.2 | 11 ms | 63% |
+| Galaxy A08 | screen | 90.0 (90) | 0.5 | 11 ms | 80% |
+| iPhone 12, Wi-Fi | browser / vr / screen | 56.8 / 46.0 / 54.5 (60) | 0.5 / 6.9 / 0.1 | 30–31 ms | 33–50% |
+| iPhone 12, USB hotspot | browser | 57.9 (60) | 0.7 | 28 ms | 72% |
+| iPhone 12, USB hotspot | **vr (video)** | **15.6 (60)** | **28.8** | **110 ms** | 43% |
+
+The 127.0.0.1 rows (headless test runs on the laptop) were left out.
+
+## Round 1 (done 2026-11-21)
+
+| # | Change | Where | Result | Risk and safety net |
+|---|---|---|---|---|
+| 1 | Safari: upload video and `VideoFrame` pixels with `texImage2D` (GPU-to-GPU) instead of `texSubImage2D` (CPU copy per frame) | `index.html` `uploadTex`, `VTEX` | Not yet measured on the iPhone. Chrome (A08) unchanged. | Low. Auto: `full` on iOS, `sub` elsewhere. `?vtex=full` / `?vtex=sub` force either; perf.log records `vtex`. |
+| 1b | Desktop on older WebKit: the frame was closed before its async copy finished | `index.html` desktop decoder | Bug fix | Low |
+| 2 | **Zero-copy capture:** the window or monitor capture stays on the Intel GPU into Quick Sync | `bridge/qsv_capture.py` (new), `hmd_bridge.py` `--video game`, `server.py` Desktop planet | Bridge: ffmpeg **16.0% → 1.4%** of the laptop, 57.3 → 58.9 fps, first frame 0.69 → 0.32 s. Desktop: **7.0% → 0.7%**, 1920×1080 at 30 fps. | Low–med. Falls back to the old chain when no frame arrives; `--no-zero-copy` on the bridge. A colour-range flag fix is included. |
+| 3 | **Transcode decodes on the GPU** (`qsv_hw`: QSV decode + `vpp_qsv` + `h264_qsv`) | `gallery.py` `tx_command`, `server.py` `/tx` | 1080p 8-bit HEVC: CPU **10.4 s → 2.7 s**, same frames, seeking OK | Med. 10-bit HEVC fails on the GPU path; the loop falls back qsv_hw → qsv → x264 (about 0.5 s once per video). |
+| 4a | Removed `Network.enable` (nothing used its events) | `server.py` `_open` | YouTube home page load: 366 network events in 6 s no longer reach Python. Cookies and UA override still work. Brave memory effect not yet measured. | Low. Tested in an isolated Brave. |
+| 4b | Screencast paused while the phone shows Home, Theater menu or Gallery | `server.py` `want_cast`, `"ui"` handler | Brave stops encoding JPEGs nobody sees. The phone keeps the last frame. | Low. The page was already paused in those states. |
+| 5 | perf.log records `srv_cpu`, `ff_cpu`, `kids` (helpers by name) and `other` (other programs), plus a console summary | `server.py` `_perf_others` | About 50 ms per 5 s sample; correctly attributed a test ffmpeg (74%) | Low. Only our own process tree is sampled: psutil needs about 7 ms per process on Windows, so scanning all 380 took 2.5 s. |
+
+### Round 1 test details [TEST]
+
+**Zero-copy capture (item 2):**
+- 1600×720 Godot window, ffmpeg's own CPU per 10 s: old 13.2 s, zero-copy 1.4 s, zero-copy + GPU resize 1.7 s.
+- Working command shape:
+  `-init_hw_device d3d11va=d3d:<intel> -init_hw_device qsv=qs@d3d -filter_hw_device d3d -filter_complex "gfxcapture=…,hwmap=derive_device=qsv,format=qsv[,vpp_qsv=…]" -c:v h264_qsv … -bsf:v h264_metadata=video_full_range_flag=0`
+- **Gotcha:** `gfxcapture` only uses the given device inside `-filter_complex`. As `-f lavfi -i` it creates its own device and the QSV mapping fails ("MFX session -9" or "Invalid argument").
+- **Gotcha:** the Intel adapter index is found by a 1-frame probe (here 1; 0 is the MX130).
+- **Colour:** without the range fix the stream is flagged full range and blacks lift. Colour error against the source: old chain 0.7, zero-copy 15.5, zero-copy + fix 1.0.
+- **Through the real bridge** with a fake phone (20 s): zero-copy 58.9 fps at 5.5 Mbit/s; old chain 57.3 fps at 1.8 Mbit/s. Both stay under the 8 Mbit/s cap. The higher bitrate is not yet explained (more detail kept?). Watch Wi-Fi.
+
+**Video upload switch (item 1):** the page was served locally and opened in an isolated headless Brave, and `uploadTex` was called on a playing 1280×720 video, 10 uploads per case:
+
+| Case | Mode chosen | Result |
+|---|---|---|
+| Chrome UA, auto | `sub` | correct |
+| iPhone UA, auto | `full` | correct |
+| `?vtex=full` (Chrome) | `full` | correct |
+| `?vtex=sub` (iPhone UA) | `sub` | correct |
+
+Every case gave identical pixels, no GL errors and no page exceptions. This is Chromium's engine, so the speed-up on Safari itself still has to be measured on the iPhone.
+
+**Transcode (item 3):** `tx_command` output on a 20 s 1080p24 HEVC + AC3 file:
+
+| Case | qsv_hw CPU | qsv CPU |
+|---|---|---|
+| t=0 | 2.67 s | 10.39 s |
+| t=5 (seek) | 2.14 s | 8.41 s |
+
+Both give 1920×1080 H.264 yuv420p with identical frame counts. 10-bit HEVC: qsv_hw "Could not create the texture", then qsv works (192 frames).
+
+**Network.enable (item 4a):** isolated headless Brave, YouTube home page. With and without enable: UA override OK, page UA correct, 7 cookies. Events in 6 s: 366 Network with enable, 0 without.
+
+## Round 1 phone results (iPhone 12 on Wi-Fi, 2026-11-22) [LOG]
+
+Two sessions (07:42–07:51 and 18:42–18:55), 269 samples, all `vtex=full`, 60 Hz. No `?vtex=sub` A/B run, no A08, Desktop or game stream yet.
+
+| Mode | Before (iPhone, Wi-Fi) | Before (iPhone, hotspot) | **After Round 1** |
+|---|---|---|---|
+| vr (video) | 46.0 fps, JS 6.9 ms | 15.6 fps, JS 28.8 ms | **58.6 fps, JS 1.8 ms**, p95 19 ms |
+| browser | 56.8 fps | 57.9 fps | **59.6 fps**, JS 0.6 ms |
+| screen | 54.5 fps | – | **59.3 fps**, JS 0.7 ms |
+| Laptop CPU (median) | 33–50% | 43–72% | **8–11%** (Brave about 1%, other programs about 6%) |
+
+- **No slide over time.** VR video held 56–59 fps (median per minute) across the 13-minute session. 1080p video (17 samples) and 480p video both ran near 60. The old hotspot session slid to 10 fps. This session was on Wi-Fi, so heat may also differ, but against the earlier Wi-Fi sessions JS per frame is about 4× lower (6.9 → 1.8 ms).
+- **Spikes:** JS max 180–570 ms appears only in the first ~30 s of a session or right after starting a video (loading). It doesn't recur.
+- **Brave memory:** 740 → 931 MB over 9 minutes in the morning; 1146 → 628 MB in the evening. No runaway growth seen (previously 1.0 → 2.4 GB in 25 minutes). Needs a longer session to confirm.
+- **New finding:** a steady **ffmpeg at 14–15% of the laptop** for about 10 minutes while a 720×480 DVD-rip MKV played (H.264 + AC3, plan `copy`: picture repacked, sound converted to AAC). That command uses 13.8% of the laptop **flat out** (26 MB in 6 s), so it ran unthrottled the whole time. It should mostly wait, because the phone stops reading 60 s ahead.
+  - Pre-existing, not from Round 1. **Fixed 2026-11-22**, see below.
+
+### Fix: conversion running flat out (2026-11-22) [TEST]
+
+**Repro.** A headless Brave ran the page's real streaming code (`startTx` / `txFetch`) against a local server running the real `tx_command`, on a 4-minute 720×480 H.264 + AC3 MKV (plan `copy`):
+- **Cause found:** the phone's 60-second read-ahead limit doesn't slow the laptop down. The browser buffers the HTTP response itself, so one unpaced request converted and sent the **whole rest of the file** (51 MB in 10 s) while the page had used about 14 MB.
+- **On the iPhone:** a 16-minute rip is about 230 MB per pass. Each restart (after Safari evicts buffered data, a stall or a jump) converts the whole rest of the file flat out, which fits about 15% CPU for 10 minutes.
+- **Ruled out:** the guess that full-buffer handling itself loops the fetch. With the buffer forced full there was still only one request.
+
+**Fix 1, laptop** (`gallery.tx_command`): `-readrate 2 -readrate_initial_burst 20`. Each conversion now sends 20 s of video at once, then runs at 2× playback speed.
+- Repro: a steady ~0.45 MB/s, playback never stalled, the buffer kept growing ahead.
+- Measured: 9.4 MB and 1.64 s CPU in 12 s, against 38.5 MB and 5.67 s unpaced (the unpaced run finished the file in about 3 s).
+- Applies to every conversion plan (`copy`, `qsv_hw`, `qsv`, `x264`).
+
+**Fix 2, phone** (`index.html` `txAppend` / `txRetry`): while the buffer is full, every failed append and every chunk read started its own 500 ms retry chain, so chains piled up. The repro measured about 130 failed appends per second; it's now one retry timer, about 2 per second. Trimming old data on a full buffer now only happens when at least 10 s can be freed.
+
+**Visibility:**
+- The server console prints `converting from X s (plan, encoder), request N for this video` for each `/tx` request.
+- perf.log carries `txf` (conversion requests for the current video) and `txq` (full-buffer errors) while a converted video plays.
+
+**Next iPhone session:** if `txf` climbs during plain playback, Safari is evicting data and the page restarts. Pacing keeps the laptop cost low either way, but the restarts could then be avoided too.
+
+## Round 2 (proposed): phone page tidy-up, low risk
+
+| Change | Where | Expected gain | Risk |
+|---|---|---|---|
+| Move the 360/sphere maths (`normalize`, `atan`, `acos`, derivatives, `fwidth`) into the projection branches | shader, `index.html` ~284–294 | 30–50% less fragment work on both phones [EST] | Low–med (check the 360 seam) |
+| Single texture tap for magnified video; keep the 4-tap sampler for panel text | ~298–300, ~4219 | Less bandwidth | Low |
+| Bake Grass seating (70 draws per eye) and Orbit rings (72 per eye) into single meshes | ~3981, ~4287 | About 280 fewer draw calls per frame | Low |
+| Skip the stars when the Theater room fully covers them | ~4238 | Small | Low |
+| Reuse scratch matrices instead of new `Float32Array`s per draw | ~548–590, ~3313 | Fewer GC hitches | Low |
+| Cache the canvas size; stop reading `clientWidth` every frame | ~3307, ~4365 | Fewer p95 spikes | Low |
+| Player-bar time label: small separate texture instead of re-uploading 2048×320 every second | ~2577, ~2623 | One spike per second fewer | Low |
+| Blending off for opaque draws | ~353 | Small | Low |
+| iPhone: try `?dpr=2.4` (2532×1170 with MSAA now) | ~212, ~3305 | 20–40% less GPU bandwidth [EST] | Low |
+
+## Round 3 (proposed): medium risk or the owner's call
+
+- **Brave on the Intel GPU:** set `brave.exe` to Power saving in Windows Graphics settings. The MX130 can't decode VP9 or HEVC in hardware; the UHD 620 can. Reversible. [EST: screen-mode Brave CPU about ⅓]
+- **Screencast acks:** frames dropped by the 30 fps pump are acked at once, so Brave can encode 60 JPEGs/s. Defer those acks.
+- **Delay the YouTube prefetch** about 3 s after navigation (one `yt-dlp -J` lookup = 3.6 CPU-seconds), and start helpers (yt-dlp, thumbnails, CPU transcode) at below-normal priority. Add `-skip_frame nokey` to video thumbnails.
+- **Game stream recovery:** the phone drops everything until the next keyframe (up to 1 s freeze). Intra-refresh encoding would recover gradually. (`hmd.html`)
+- **Exact timewarp:** the timewarp assumes 90 ms. Direct push could carry each frame's pose timestamp.
+- **Sharper still pages:** one high-quality `Page.captureScreenshot` about 300 ms after the page stops changing.
+- **Theater tint:** read the 1×1 top mip through a pixel-pack buffer instead of `getImageData` once a second.
+- **Parked by the owner** (game visual fixes on hold): lens pre-warp in the VR page; MSAA in the Godot eye views.
+
+## Bugs and leaks found (not yet fixed unless noted)
+
+- Desktop fallback closed the `VideoFrame` before `createImageBitmap` finished. **Fixed in Round 1.**
+- tx MediaSource object URL never revoked (`index.html` ~1592).
+- Phone video thumbnails clear `src` without `load()` (`index.html` ~3806). iOS limits live decoders.
+- Turning Desktop off and on quickly can open two sockets (`index.html` ~1030).
+- `theater.thumbs` grows without limit (small).
+- `self.adopted` and `self.frame_tab` sets only grow (`server.py`).
+- ffmpeg processes killed without `wait()` (transcode, desktop).
+- `/gallery/thumb` and `/theater/thumb` read files on the event loop.
+
+## How to check Round 1 on the phones
+
+1. **iPhone:** VR video on Wi-Fi, not charging, Low Power Mode off, 10 minutes. Then the same with `?vtex=sub`. Compare `js` and `fps` per `vtex` in perf.log.
+2. **A08:** a normal session. Expect no change on the phone side; laptop `ff_cpu` lower in Desktop mode.
+3. **Desktop planet and game stream:** check the colours look right (no grey blacks). If anything is wrong, run the bridge with `--no-zero-copy`. The Desktop planet falls back by itself only if no frames arrive.
+4. **Brave memory:** watch `brave_mb` over a 25-minute session (it was 1.0 → 2.4 GB).
+5. **Where laptop CPU goes:** read `srv_cpu`, `ff_cpu`, `kids` and `other` in perf.log.

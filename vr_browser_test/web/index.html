@@ -1669,7 +1669,7 @@ function startTx(m) {
 }
 function txStop(S) {
   S.dead = true; S.gen++;
-  clearInterval(S.timer);
+  clearInterval(S.timer); clearTimeout(S.retryT);
   if (S.ctrl) { try { S.ctrl.abort(); } catch (_) {} }
   if (S.onSeek) video.removeEventListener("seeking", S.onSeek);
 }
@@ -1686,6 +1686,7 @@ const txIdle = (S) => new Promise((res) => {
 });
 async function txFetch(S, t) {
   const gen = ++S.gen;
+  S.fetches = (S.fetches || 0) + 1;               // perf.log "txf": restarts of the laptop's conversion
   if (S.ctrl) { try { S.ctrl.abort(); } catch (_) {} }
   S.q = []; S.done = false; S.from = t; S.lastData = performance.now();
   const ctrl = S.ctrl = new AbortController();
@@ -1723,7 +1724,7 @@ async function txFetch(S, t) {
 }
 const txQueued = (S) => { let n = 0; for (const c of S.q) n += c.byteLength; return n; };
 function txAppend(S) {
-  if (S.dead || !S.sb || S.sb.updating) return;
+  if (S.dead || !S.sb || S.sb.updating || S.retryT) return;   // a full buffer retries on one timer only
   if (!S.q.length) {
     if (S.done && S.ms.readyState === "open" && S.m.duration > 0) {
       const r = txRangeAt(S, video.currentTime);
@@ -1745,12 +1746,14 @@ function txAppend(S) {
     S.q.unshift(buf);
     if (window.__txlog) __txlog.push("append error " + (e && e.name));
     if (e && e.name === "QuotaExceededError") {   // full: drop what is well behind / far ahead, then try again
+      S.quota = (S.quota || 0) + 1;                // perf.log "txq"
       const cur = video.currentTime, b = txBuffered(S);
       try {
-        if (b && b.length && b.start(0) < cur - 5) S.sb.remove(0, cur - 5);
+        // only when it frees a real amount: trimming a sliver each time made a remove/append/full loop (~28/s)
+        if (b && b.length && b.start(0) < cur - 15) S.sb.remove(0, cur - 5);
         else if (b && b.length && b.end(b.length - 1) > cur + 30) S.sb.remove(cur + 30, Infinity);
-        else setTimeout(() => txAppend(S), 500);
-      } catch (_) { setTimeout(() => txAppend(S), 500); }
+        else txRetry(S);
+      } catch (_) { txRetry(S); }
     } else { console.warn("tx append:", e && e.message); S.q = []; }
     return;
   }
@@ -1758,6 +1761,12 @@ function txAppend(S) {
     S.startSet = true;
     setTimeout(() => { try { if (Math.abs(video.currentTime - pb.start) > 1) video.currentTime = pb.start; } catch (_) {} }, 50);
   } else S.startSet = true;
+}
+// One pending retry at most. Before, every failed append (and every chunk read meanwhile) started its own
+// 500 ms retry chain, so a full buffer piled up chains: ~130 failed appends/s in a test (2026-11-22).
+function txRetry(S) {
+  if (S.retryT) return;
+  S.retryT = setTimeout(() => { S.retryT = 0; txAppend(S); }, 500);
 }
 function txSeek(S) {                             // a jump: inside (or just ahead of) what loads now = nothing to do
   if (S.dead) return;
@@ -3371,6 +3380,7 @@ function sendPerf() {                              // every 5 s
              stereo: !!state.stereo, room: theater.a > 0 ? 1 : 0, waits: perf.waits || 0, vtex: VTEX};
   perf.waits = 0;
   if (state.mode === "vr" && video.videoWidth) m.vres = video.videoWidth + "x" + video.videoHeight;
+  if (pb.mode === "tx" && pb.tx) { m.txf = pb.tx.fetches || 0; m.txq = pb.tx.quota || 0; }
   if (state.mode === "vr") {
     m.pb = pb.mode;
     try {

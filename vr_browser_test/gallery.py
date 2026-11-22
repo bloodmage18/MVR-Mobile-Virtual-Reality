@@ -305,6 +305,9 @@ def tx_command(ffmpeg: str, path: Path, how: str, start: float, info: dict, enco
     if how != "copy" and encoder == "qsv_hw":
         # decode on the Intel GPU too: ~6x less CPU than CPU decode + scale (2026-11-21, 1080p HEVC)
         cmd += ["-hwaccel", "qsv", "-hwaccel_output_format", "qsv"]
+    # Pace it: 20 s of video at once, then 2x playback speed. Unpaced, ffmpeg runs flat out whenever the phone
+    # keeps reading (seen 2026-11-22: ~15% of the laptop for 10 min on a 480p "copy" file); paced it can't.
+    cmd += ["-readrate", "2", "-readrate_initial_burst", "20"]
     cmd += ["-copyts", "-i", str(path), "-map", "0:v:0"]
     if info.get("a"):
         cmd += ["-map", f"0:{info['a_index']}" if info.get("a_index") is not None else "0:a:0"]

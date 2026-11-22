@@ -3828,6 +3828,8 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         if not ff:
             return Response(status_code=500)
         proc, first = None, b""
+        m["tx_n"] = m.get("tx_n", 0) + 1                # restarts show up here (a jump, a stall or a loop)
+        log(f"[video] converting from {t:.1f} s ({ent['how']}, {ent['enc']}), request {m['tx_n']} for this video")
         # qsv_hw (GPU decode + encode) -> qsv (CPU decode, GPU encode) -> x264 (all CPU); a failed step is remembered
         nxt = {"qsv_hw": "qsv", "qsv": "x264"}
         for _ in range(3):
