@@ -246,7 +246,7 @@ def probe(path: Path, ffprobe: str | None) -> dict:
     try:
         r = subprocess.run([ffprobe, "-v", "error", "-show_entries",
                             "stream=index,codec_type,codec_name,pix_fmt,profile,level,width,height,disposition:"
-                            "format=duration", "-of", "json", str(path)],
+                            "stream_tags=language,title:format=duration", "-of", "json", str(path)],
                            capture_output=True, text=True, timeout=30, creationflags=NO_WINDOW)
         d = json.loads(r.stdout or "{}")
     except Exception:
@@ -262,6 +262,11 @@ def probe(path: Path, ffprobe: str | None) -> dict:
         a = next((s for s in auds if (s.get("disposition") or {}).get("default")), auds[0])
         out["a"] = a.get("codec_name")
         out["a_index"] = a.get("index")
+    out["subs"] = [{"index": s.get("index"), "codec": s.get("codec_name"), "lang": (s.get("tags") or {}).get("language", ""),
+                    "title": (s.get("tags") or {}).get("title", ""),
+                    "default": bool((s.get("disposition") or {}).get("default")),
+                    "forced": bool((s.get("disposition") or {}).get("forced"))}
+                   for s in d.get("streams") or [] if s.get("codec_type") == "subtitle"]
     try:
         out["dur"] = float((d.get("format") or {}).get("duration") or 0)
     except (TypeError, ValueError):
@@ -297,11 +302,17 @@ def tx_command(ffmpeg: str, path: Path, how: str, start: float, info: dict, enco
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin"]
     if start > 0.5:
         cmd += ["-ss", f"{start:.3f}"]
+    if how != "copy" and encoder == "qsv_hw":
+        # decode on the Intel GPU too: ~6x less CPU than CPU decode + scale (2026-11-21, 1080p HEVC)
+        cmd += ["-hwaccel", "qsv", "-hwaccel_output_format", "qsv"]
     cmd += ["-copyts", "-i", str(path), "-map", "0:v:0"]
     if info.get("a"):
         cmd += ["-map", f"0:{info['a_index']}" if info.get("a_index") is not None else "0:a:0"]
     if how == "copy":
         cmd += ["-c:v", "copy"]
+    elif encoder == "qsv_hw":
+        cmd += ["-vf", r"vpp_qsv=w=min(1920\,iw):format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
+                "-profile:v", "high", "-level", "41", "-b:v", "8M", "-maxrate", "10M", "-g", "48", "-bf", "0"]
     elif encoder == "qsv":
         cmd += ["-vf", "scale='min(1920,iw)':-2,format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
                 "-profile:v", "high", "-level", "41", "-b:v", "8M", "-maxrate", "10M", "-g", "48", "-bf", "0"]

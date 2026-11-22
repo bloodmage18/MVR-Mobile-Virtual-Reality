@@ -80,6 +80,7 @@ LAPTOP_SOUND = False                     # --laptop-sound: no sound on the phone
 TOR_WAIT = 12.0                          # seconds Brave may take to open a Tor window after Alt+Shift+N
 
 sys.path.append(str(PHONE_HOST))         # pad_relay
+sys.path.append(str(ROOT / "bridge"))    # qsv_capture (zero-copy desktop capture)
 
 try:    # module level: FastAPI reads the (string) annotations of the routes from these globals
     from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
@@ -1041,9 +1042,21 @@ def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str) -> list[str]:
     """Windows Graphics Capture of the primary monitor (with the mouse pointer) -> H.264 in FLV on stdout.
     (Not Desktop Duplication: that fails with "Selected output not supported" when ffmpeg runs on the
     NVIDIA GPU of this hybrid laptop while the screen is on the Intel one.)
-    qsv = the Intel GPU encodes (light on the CPU); x264 = CPU fallback."""
-    cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay",
-           "-f", "lavfi", "-i", f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"]
+    qsv_zc = the capture stays on the Intel GPU into Quick Sync (~90% less ffmpeg CPU, 2026-11-21);
+    qsv = the frames go through the CPU, the Intel GPU encodes; x264 = CPU fallback.
+    ws_desktop tries them in that order and moves on when one gives no frames."""
+    base = [ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"]
+    src = f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"
+    tail = ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
+    if encoder == "qsv_zc":
+        import qsv_capture
+        zc = qsv_capture.zero_copy_input(ffmpeg, src, max_width=1920)
+        if not zc:
+            return []
+        return base + zc + ["-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main", "-bf", "0",
+                            "-g", str(DESK_FPS), "-async_depth", "1", "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE,
+                            *qsv_capture.RANGE_FIX] + tail
+    cmd = base + ["-f", "lavfi", "-i", src]
     scale = "scale='min(1920,iw)':-2"
     if encoder == "qsv":
         cmd += ["-vf", f"hwdownload,format=bgra,{scale},format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
@@ -1222,6 +1235,7 @@ class VRBrowser:
         self.cdp = CDP()
         self.audio = AudioPipe(self)
         self._cpu_procs: dict[int, object] = {}       # psutil.Process cache for the Brave CPU figure
+        self._cpu_all: dict[int, object] = {}         # same, for every process (perf.log srv_cpu / ff_cpu / top)
         self.resolver = Resolver()
         self.clients: set[Client] = set()
         self.media: dict[str, dict] = {}               # mid -> {"v","a"} | {"f"} (+ "_t", "_mesh", ...)
@@ -1245,6 +1259,8 @@ class VRBrowser:
         self.fs_screen = False                        # screen mode because the site went full screen (B2)
         self.hist_src: tuple[str, str] | None = None  # T2: what the next "ready" video is (gallery file)
         self.hist_key: str | None = None              # T2: the library entry of the video playing now
+        self.subs_next: list[dict] | None = None      # T3: subtitle tracks of the next "ready" video
+        self.phone_ui = "browser"                     # what the phone shows: browser / home / theater / gallery
         self.desk: "Desktop | None" = None             # B3: the laptop's mouse / keyboard while on the desktop
         self.fs_ignore_off = 0.0                      # Tor: our own exitFullscreen (real -> page-filling) until then
         self.resolve_task: asyncio.Task | None = None
@@ -1366,7 +1382,9 @@ class VRBrowser:
             self.sess_tab[s] = tab
             self.cdp.handlers[s] = self._event
             await self.cdp.call("Page.enable", session=s)
-            await self.cdp.call("Network.enable", session=s)
+            # No Network.enable: nothing here uses Network events, and getCookies / setUserAgentOverride work
+            # without it (tested 2026-11-21). It made Brave send ~60 events/s per page to Python and buffer
+            # response bodies (likely part of Brave's 1 -> 2.4 GB growth). See docs/PERF_REVIEW.md.
             if HEADLESS:        # a real window already sends Brave's own user agent (and client hints)
                 await self.cdp.call("Network.setUserAgentOverride", {"userAgent": self.ua}, session=s)
             await self.cdp.call("Emulation.setFocusEmulationEnabled", {"enabled": True}, session=s)
@@ -1645,6 +1663,8 @@ class VRBrowser:
                 rec["brave_cpu"] = round(cpu / (psutil.cpu_count() or 1), 1)   # % of the whole laptop
         except Exception:
             pass
+        with contextlib.suppress(Exception):
+            self._perf_others(rec)
         rec["wins"] = len(self.tabs)
         rec["frozen"] = sum(1 for t in self.tabs.values() if t.frozen)
         with contextlib.suppress(Exception):
@@ -1657,7 +1677,35 @@ class VRBrowser:
             log(f"[perf] {client.ip} {g('fps')} fps (of {g('hz')}) scale {g('scale')} js {g('js')} ms "
                 f"long {g('long')} page {g('page')}/s dec {g('dec')} ms vdrop {g('vdrop')} heap {g('heap')} MB "
                 f"bat {g('bat')} sound {g('aud')} KB/s | laptop cpu {g('lap_cpu')}% brave {g('brave_cpu')}% "
-                f"{g('brave_mb')} MB")
+                f"{g('brave_mb')} MB server {g('srv_cpu')}% ffmpeg {g('ff_cpu')}% other programs {g('other')}%")
+
+    def _perf_others(self, rec: dict) -> None:
+        """Where the rest of the laptop CPU goes (Brave alone didn't explain 63-80% laptop CPU in the A08 logs).
+        srv_cpu = this server; ff_cpu = its ffmpeg children (desktop capture, transcodes, thumbnails);
+        kids = all its helper processes by name (ffmpeg, yt-dlp's python, node, audio_capture);
+        other = laptop CPU not explained by Brave, this server or its helpers (other programs).
+        All in % of the whole laptop. Only our own process tree is sampled: psutil needs ~7 ms per
+        process on Windows, so scanning all ~380 processes would take 2.5 s (measured 2026-11-21)."""
+        import psutil
+        n = psutil.cpu_count() or 1
+        me = self._cpu_all.get(os.getpid()) or psutil.Process()
+        new: dict[int, object] = {me.pid: me}
+        groups: dict[str, float] = {}
+        srv = me.cpu_percent(None)
+        for c in me.children(recursive=True):
+            if c.pid in self._cpu_procs:              # Brave: counted separately
+                continue
+            pc = self._cpu_all.get(c.pid) or c       # cpu_percent needs the same Process object each time
+            new[c.pid] = pc
+            with contextlib.suppress(psutil.Error):
+                name = pc.name().lower().removesuffix(".exe")
+                groups[name] = groups.get(name, 0.0) + pc.cpu_percent(None)
+        self._cpu_all = new
+        rec["srv_cpu"] = round(srv / n, 1)
+        rec["ff_cpu"] = round(groups.get("ffmpeg", 0.0) / n, 1)
+        rec["kids"] = ",".join(f"{k[:14]}:{v / n:.0f}" for k, v in sorted(groups.items(), key=lambda kv: -kv[1])[:4])
+        if isinstance(rec.get("lap_cpu"), (int, float)):
+            rec["other"] = round(max(0.0, rec["lap_cpu"] - rec.get("brave_cpu", 0) - (srv + sum(groups.values())) / n), 1)
 
     async def switch_tab(self, tid: str) -> None:
         tab = self.tabs.get(tid)
@@ -2061,7 +2109,10 @@ class VRBrowser:
     # ---------------------------------------------------------------- screencast (active window only)
     @property
     def want_cast(self) -> bool:
-        return bool(self.clients) and self.mode not in ("vr", "desktop") and bool(self.session)
+        # Not while the phone shows Home / Theater menu / Gallery: the panel isn't being watched then
+        # (the page is paused too), and the phone keeps showing the last frame.
+        return (bool(self.clients) and self.mode not in ("vr", "desktop") and bool(self.session)
+                and self.phone_ui == "browser")
 
     async def set_cast(self, on: bool) -> None:
         if on and not self.casting:
@@ -2182,6 +2233,15 @@ class VRBrowser:
         if t == "desktop":
             if m.get("action") == "start" and not HEADLESS:
                 await self.enter_desktop()
+            return
+        if t == "ui":                                   # the phone is in Home / Theater / Gallery (or back in the browser)
+            where = str(m.get("where") or "browser")[:20]
+            if where != self.phone_ui:
+                self.phone_ui = where
+                if where != "browser" and self.mode == "browse" and self.session:
+                    # the page must not play on by itself (YouTube autoplay) while the phone is elsewhere
+                    await self._safe("Runtime.evaluate", {"expression": PAUSE_JS}, session=self.session, timeout=5)
+                await self.update_cast()                # screencast only while the browser is on show
             return
         if t == "vpos":                                 # T2: where the phone is in the video (every 10 s)
             if self.hist_key and self.mode == "vr":
@@ -2398,6 +2458,10 @@ class VRBrowser:
             why = f"mode {self.mode}, paused it again"
         elif self.mode != "browse":
             why = f"mode {self.mode}"
+        elif self.phone_ui != "browser" and not user:
+            # the phone is in Home / Theater / Gallery: a page playing by itself must not take over its screen
+            asyncio.create_task(self._safe("Runtime.evaluate", {"expression": PAUSE_JS}, session=sid, timeout=5))
+            why = f"the phone is in {self.phone_ui}, paused it"
         elif now < self.suppress_until and not (user and now - self.last_click < 2.0):
             # the page resumed by itself after B: keep it paused (no surprise laptop sound)
             asyncio.create_task(self._safe("Runtime.evaluate", {"expression": PAUSE_JS}, session=sid, timeout=5))
@@ -2785,6 +2849,7 @@ class VRBrowser:
         fmt = f"{describe_format(v)} + {describe_format(a)} ({mode})"
         self.cur_play = {"info": info, "kind": pick["kind"], "page": page, "title": title, "start": start,
                          "h": min(w, h) if w and h else h, "mode": mode}
+        self.subs_next = self._web_subs(info)
         await self._send_ready(mid, mode, key, title, start, dur, vdesc, adesc, det, fmt)
 
     async def _ready_file(self, ent: dict, info: dict | None, f: dict | None, page: str, title: str, start: float,
@@ -2829,6 +2894,7 @@ class VRBrowser:
                  "w": w, "h": h, "fps": round(float(f.get("fps") or 30)), "itag": str(f["format_id"]) if f.get("format_id") else None}
         dur = float((info or {}).get("duration") or 0) or None
         self.cur_play = None
+        self.subs_next = self._web_subs(info) if info else None
         await self._send_ready(mid, "file", key, title, start, dur, vdesc, None, det,
                                f"{f.get('format_id') or '-'} {w}x{h} ({how}, file)")
 
@@ -2845,6 +2911,16 @@ class VRBrowser:
         self.cur_play = None
         await self._send_ready(mid, "file", key, str(hit.get("title") or title), start, None, vdesc, None, det,
                                f"{w}x{h} (cached file)")
+
+    def _web_subs(self, info: dict) -> list[dict]:
+        """T3: subtitles of a web video (YouTube's own + automatic captions). Never for Tor windows."""
+        import subtitles
+        tab = self.sess_tab.get(self.video_session) or self.tab
+        if tab is not None and tab.tor:
+            return []
+        with contextlib.suppress(Exception):
+            return subtitles.for_youtube(info)
+        return []
 
     def _hist_started(self, key: str | None, title: str, start: float, dur) -> None:
         """T2: the theater library remembers this video (a gallery file or the browser page; never Tor)."""
@@ -2901,6 +2977,10 @@ class VRBrowser:
                           vdesc: dict, adesc: dict | None, det: dict, fmt: str) -> None:
         if key:
             self.issued_vids.add(key)
+        import subtitles
+        tracks, self.subs_next = self.subs_next or [], None
+        if mid in self.media:
+            self.media[mid]["subs"] = tracks
         msg = {"t": "video", "state": "ready", "mode": mode, "vid": key, "title": title,
                "start": round(max(0.0, start), 2), "duration": round(dur, 3) if dur else None,
                "src": vdesc["src"], "v": vdesc, "a": adesc, "w": vdesc["w"], "h": vdesc["h"],
@@ -2908,7 +2988,10 @@ class VRBrowser:
                "projection_source": det["projection_source"],
                "mesh": f"/media/{mid}/mesh?k={self.token}" if det.get("mesh") else None,
                "mesh_label": det.get("mesh_label") if det.get("mesh") else None,
-               "image_test": det["projection_source"] in ("title", "guess"), "format": fmt}
+               "image_test": det["projection_source"] in ("title", "guess"), "format": fmt,
+               "subs": subtitles.public(tracks), "subs_url": f"/subs/{mid}?k={self.token}" if tracks else None}
+        if tracks:
+            log(f"[video] subtitles: {', '.join(t['label'] for t in tracks)}"[:200])
         self.mode = "vr"
         self.video_msg = msg
         self._hist_started(key, title, start, dur)
@@ -3076,6 +3159,9 @@ class VRBrowser:
         how = gallery.plan(path, info)
         self.cur_play = None
         self.hist_src = ("gallery", str(path))
+        import subtitles
+        with contextlib.suppress(Exception):
+            self.subs_next = subtitles.for_file(path, info)
         if how == "direct":
             mid = self._add_media({"f": {"kind": "file", "path": str(path)}})
             vdesc = {"src": f"/media/{mid}/f?k={self.token}", "index": None, "mime": "video/mp4", "codec": "avc1",
@@ -3084,7 +3170,7 @@ class VRBrowser:
                                    det, f"{w}x{h} (gallery)")
             return
         # MKV / WEBRip / HEVC / AC3 ...: the laptop streams it as fragmented MP4 (H.264 + AAC) from any point
-        mid = self._add_media({"tx": {"path": str(path), "how": how, "info": info, "enc": "qsv"}})
+        mid = self._add_media({"tx": {"path": str(path), "how": how, "info": info, "enc": "qsv_hw"}})
         codec = gallery.avc_codec(info) if how == "copy" else "avc1.640029"
         mime = f'video/mp4; codecs="{codec}' + (', mp4a.40.2"' if info.get("a") else '"')
         if how == "convert":
@@ -3580,6 +3666,27 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(out.suffix.lower(), "image/jpeg")
         return Response(await asyncio.to_thread(out.read_bytes), media_type=mime, headers=nostore)
 
+    @app.get("/subs/{mid}")
+    async def media_subs(mid: str, request: Request):
+        """T3: one subtitle track of the video playing now, as [[start, end, text], ...]."""
+        m, err = get_media(mid, request)
+        if err:
+            return err
+        import subtitles
+        from video_resolve import find_ffmpeg
+        try:
+            tr = (m.get("subs") or [])[int(request.query_params.get("i") or 0)]
+        except (ValueError, IndexError):
+            return Response(status_code=404)
+        try:
+            async with gallery_sem:
+                cues = await asyncio.to_thread(subtitles.load, tr, find_ffmpeg())
+        except Exception as e:
+            log(f"[video] subtitles '{tr['label']}' could not be read: {e}"[:200])
+            return JSONResponse({"error": str(e)[:160]}, status_code=502, headers=nostore)
+        log(f"[video] subtitles '{tr['label']}': {len(cues)} lines")
+        return JSONResponse({"cues": cues}, headers=nostore)
+
     @app.get("/tx/{mid}")
     async def media_tx(mid: str, request: Request):
         """A gallery video the phone can't play as it is: fragmented MP4 from ?t= seconds on, made while it streams
@@ -3600,17 +3707,19 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         if not ff:
             return Response(status_code=500)
         proc, first = None, b""
-        for _ in range(2):
+        # qsv_hw (GPU decode + encode) -> qsv (CPU decode, GPU encode) -> x264 (all CPU); a failed step is remembered
+        nxt = {"qsv_hw": "qsv", "qsv": "x264"}
+        for _ in range(3):
             proc = subprocess.Popen(gallery.tx_command(ff, Path(ent["path"]), ent["how"], t, ent["info"], ent["enc"]),
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                                     creationflags=NO_WINDOW)
             first = await asyncio.to_thread(proc.stdout.read, 65536)
-            if first or ent["how"] == "copy" or ent["enc"] != "qsv":
+            if first or ent["how"] == "copy" or ent["enc"] not in nxt:
                 break
             with contextlib.suppress(Exception):
                 proc.kill()
-            log("[video] the Intel GPU encoder did not start: converting on the CPU (slower)")
-            ent["enc"] = "x264"
+            log(f"[video] converting with {ent['enc']} did not start: trying {nxt[ent['enc']]}")
+            ent["enc"] = nxt[ent["enc"]]
         if not first:
             with contextlib.suppress(Exception):
                 proc.kill()
@@ -3653,7 +3762,10 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         recv = asyncio.create_task(ws.receive_text())   # ends when the phone closes the socket
         proc = None
         try:
-            for enc in ("qsv", "x264"):
+            for enc in ("qsv_zc", "qsv", "x264"):
+                cmd = await asyncio.to_thread(desktop_ffmpeg_cmd, ff, enc)   # qsv_zc probes the GPU once
+                if not cmd:
+                    continue
                 q: asyncio.Queue = asyncio.Queue(maxsize=6)
                 st = {"need_key": False, "got": False}
 
@@ -3675,7 +3787,7 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
                         st["need_key"] = False
                     q.put_nowait(bytes([kind]) + payload)
 
-                proc = subprocess.Popen(desktop_ffmpeg_cmd(ff, enc), stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                         stderr=subprocess.DEVNULL, bufsize=0, creationflags=NO_WINDOW)
                 threading.Thread(target=flv_h264_reader, daemon=True,
                                  args=(proc, lambda k, p: loop.call_soon_threadsafe(deliver, k, p))).start()

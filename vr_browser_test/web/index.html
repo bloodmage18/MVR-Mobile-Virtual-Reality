@@ -433,6 +433,15 @@ function makeTex(mips = true) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
   return {tex: t, w: 1, h: 1, mips};
 }
+// Perf round 1 (2026-11-21): how video / VideoFrame pixels reach the GPU. Safari (iPhone) copies
+// <video> GPU-to-GPU only for texImage2D; texSubImage2D falls back to a CPU copy each frame (likely the
+// iPhone's 25-90 ms of JS per frame in VR video). ?vtex=full / ?vtex=sub force one way for an A/B test;
+// the choice is in perf.log ("vtex"). Chrome (A08) keeps texSubImage2D, unchanged.
+const VTEX = PARAMS.get("vtex") === "full" || PARAMS.get("vtex") === "sub" ? PARAMS.get("vtex") : (IS_IOS ? "full" : "sub");
+function isMediaSrc(src) {
+  return (typeof HTMLVideoElement !== "undefined" && src instanceof HTMLVideoElement) ||
+         (typeof VideoFrame !== "undefined" && src instanceof VideoFrame);
+}
 function uploadTex(T, src, w, h, mips) {
   if (!w || !h) return false;
   if (mips === undefined) mips = T.mips;
@@ -440,7 +449,7 @@ function uploadTex(T, src, w, h, mips) {
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
   try {
-    if (T.w !== w || T.h !== h) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); T.w = w; T.h = h; }
+    if (T.w !== w || T.h !== h || (VTEX === "full" && isMediaSrc(src))) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); T.w = w; T.h = h; }
     else gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, src);
   } catch (e) { console.warn("texture upload:", e.message); return false; }
   if (mips) gl.generateMipmap(gl.TEXTURE_2D);
@@ -950,7 +959,10 @@ setInterval(() => {
 
 // B3/B7: real canvas numbers for the server log
 let helloTimer = null, curDpr = 1;
+let uiSent = "";                                 // what the phone shows, as last told to the laptop ("ui")
+function uiWhere() { return launcher.open ? "home" : theater.menu ? "theater" : gal.open ? "gallery" : "browser"; }
 function sendHello() {
+  uiSent = "";
   const ew = state.stereo ? Math.floor(canvas.width / 2) : canvas.width, eh = canvas.height;
   const fov = currentFovy() / deg;
   const ppd = (eh / 2) / Math.tan(fov * deg / 2) * deg;
@@ -989,7 +1001,11 @@ function deskDecoder(desc) {
       if (desk.on) {
         const w = frame.displayWidth, h = frame.displayHeight;
         if (!uploadTex(altTex, frame, w, h)) {              // older WebKit: go through an ImageBitmap
-          createImageBitmap(frame).then((b) => { uploadTex(altTex, b, w, h); b.close && b.close(); }).catch(() => {});
+          // the frame must stay open until the async copy is done (it was closed straight away before)
+          createImageBitmap(frame).then((b) => { uploadTex(altTex, b, w, h); b.close && b.close(); })
+            .catch(() => {}).finally(() => frame.close());
+          desk.w = w; desk.h = h; desk.frames++; state.frameSeen = true;
+          return;
         }
         desk.w = w; desk.h = h; desk.frames++; state.frameSeen = true;
       }
@@ -1229,7 +1245,12 @@ function onVideoMsg(m) {
       hudShow({title: hud3.title || "Video", text: (m.text || "Getting the video ready…") + "  B = cancel",
                pct: typeof m.pct === "number" ? m.pct : null}, 60000);   // no pct = no bar (A3)
       break;
-    case "ready": startVideo(m); break;
+    case "ready":
+      if (theater.menu) theater.menu = false;
+      if (gal.open) galHide();
+      if (launcher.open) launcherToggle(false);
+      startVideo(m);
+      break;
     case "screen":
       if (state.mode === "vr") stopVideo();
       setMode("screen");
@@ -1246,11 +1267,13 @@ function onVideoMsg(m) {
       if (state.mode === "vr") stopVideo();
       setMode("browser");
       hudShow({title: "Could not play this video", text: m.text || ""}, 7000);
+      backToApp();
       break;
     case "exit":                                 // the laptop left VR (typing window, another phone, navigation)
       if (state.mode === "vr") stopVideo();
       if (state.mode !== "browser") setMode("browser");
       hudHide();
+      backToApp();
       break;
   }
 }
@@ -1313,8 +1336,10 @@ function startVideo(m) {
   else if (mode === "tx" && v) startTx(m);
   else startFile(vsrc);
   imageTestArm(m);
+  subsInit(m);
   barShow(4000);
-  hudShow({title: state.videoTitle || "Video", text: projLabel(state.proj) + "  ·  B = back to the browser"}, 4000);
+  hudShow({title: state.videoTitle || "Video",
+           text: projLabel(state.proj) + "  ·  B = back" + (subs.list.length ? "  ·  ↑ = subtitles" : "")}, 4000);
 }
 function startFile(src) {
   pb.mode = "file";
@@ -1362,6 +1387,7 @@ function stopVideo() {
   posKnown = false;
   demoVideoSrc = null;
   imageTestAbort();
+  subsReset();
   if (meshGL) { meshGL.list.forEach((e) => freeMesh(e.mesh)); meshGL = null; }
 }
 function exitVr() {
@@ -1374,7 +1400,7 @@ function exitVr() {
   }
   setMode("browser");
   hudHide();
-  if (theater.resume) { theater.resume = false; setTimeout(theaterOpen, 400); }   // a library video: back to Now showing
+  if (theater.resume) { theater.resume = false; theaterOpen(); }   // a library video: back to Now showing
   else if (gal.resume) { gal.resume = false; galShow(); }   // a gallery video: back to the gallery
   else if (fromDesktop) launcherToggle(true);          // the desktop: back Home
 }
@@ -1384,6 +1410,16 @@ function failToBrowser(title, text) {            // the v1 error card: back to t
   setMode("browser");
   send({t: "vr", action: "exit", time: t});
   hudShow({title, text}, 7000);
+  backToApp();
+}
+// a video started from the Theater or the Gallery: while it gets ready the browser page stays hidden
+function appLoading() {
+  return (theater.resume || gal.resume) && state.mode === "browser" && !theater.menu && !gal.open && !launcher.open;
+}
+function backToApp() {                           // it failed / was cancelled: back to Now showing or the gallery
+  if (theater.resume) { theater.resume = false; theaterOpen(); return true; }
+  if (gal.resume) { gal.resume = false; galShow(); return true; }
+  return false;
 }
 video.addEventListener("loadedmetadata", () => {
   if (video.videoWidth && video.videoHeight) { state.vw = video.videoWidth; state.vh = video.videoHeight; }
@@ -1626,10 +1662,10 @@ async function txFetch(S, t) {
     // back-pressure: at most ~2 MB waiting and ~1 minute loaded ahead (the laptop waits, the phone's memory stays small)
     while (gen === S.gen && !S.dead && (txQueued(S) > 2e6 || (txAhead(S) > 60 && S.q.length === 0)))
       await new Promise((r) => setTimeout(r, 250));
-    if (gen !== S.gen || S.dead) { try { rd.cancel(); } catch (_) {} return; }
+    if (gen !== S.gen || S.dead) { try { rd.cancel().catch(() => {}); } catch (_) {} return; }
     let r;
     try { r = await rd.read(); } catch (_) { return; }
-    if (gen !== S.gen || S.dead) { try { rd.cancel(); } catch (_) {} return; }
+    if (gen !== S.gen || S.dead) { try { rd.cancel().catch(() => {}); } catch (_) {} return; }
     if (r.done) { S.done = true; txAppend(S); return; }
     S.fails = 0; S.lastData = performance.now();
     S.q.push(r.value);
@@ -2484,7 +2520,7 @@ function chromeDraw(now) {
 
 // ── D3: VR player bar ───────────────────────────────────────────────────────
 const barUi = uiCanvas(2048, 320);
-const BAR_BTNS = [["back", 250], ["rew", 120], ["play", 120], ["fwd", 120], ["seek", 500], ["proj", 340], ["stereo", 110],
+const BAR_BTNS = [["back", 250], ["rew", 120], ["play", 120], ["fwd", 120], ["seek", 400], ["cc", 100], ["proj", 340], ["stereo", 110],
                   ["smaller", 90], ["bigger", 90], ["recenter", 100], ["kbd", 100]];
 const BAR_RECTS = (() => { let x = 4; return BAR_BTNS.map(([id, w]) => { const r = {id, x, y: 100, w, h: 212}; x += w + 8; return r; }); })();
 const bar = {until: 0, a: 0, yaw: 0, hi: -1, hiSrc: "", hiAt: 0, gazeAtPad: -1, gazeBtn: -1, gazeU: 0, userHidden: false, onBar: false};
@@ -2501,7 +2537,10 @@ function barVisible() {
   return now < bar.until || isPaused() || (bar.onBar && bar.a > 0.5) || (bar.hiSrc === "pad" && bar.hi >= 0 && now - bar.hiAt < 4000);
 }
 function barQuad() { return quadAt(bar.yaw, -22 * deg, 2.0, 1.8, 0.28); }
-function barEnabled(id) { return !((id === "smaller" || id === "bigger") && !isCinema(state.proj)); }
+function barEnabled(id) {
+  if (id === "cc") return subs.list.length > 0;
+  return !((id === "smaller" || id === "bigger") && !isCinema(state.proj));
+}
 function barMove(d) {
   const n = BAR_RECTS.length;
   let i = bar.hi < 0 ? (d > 0 ? 0 : n - 1) : (bar.hi + d + n) % n;
@@ -2550,6 +2589,7 @@ function barAction(i) {
       break;
     case "recenter": recenter(); break;
     case "kbd": kbToggle(); break;
+    case "cc": subsCardToggle(true); break;
   }
   clickFlash = performance.now();
 }
@@ -2560,7 +2600,7 @@ function barDraw(now) {
   try { const b = video.buffered; for (let i = 0; i < b.length; i++) buf += Math.round(b.start(i)) + "-" + Math.round(b.end(i)) + ","; } catch (_) {}
   const st = projStereo(state.proj);
   const key = [state.videoTitle, Math.floor(t), Math.round(d), buf, paused, state.proj, state.force2D, bar.hi, padSource().text,
-               st, Math.round(cinemaSpan() / deg), clickFlash > now - 150].join("|");
+               st, Math.round(cinemaSpan() / deg), clickFlash > now - 150, subs.cur, subs.list.length].join("|");
   if (key === U.key) return;
   U.key = key;
   g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 2048, 320);
@@ -2589,6 +2629,7 @@ function barDraw(now) {
       case "bigger": label = "+"; break;
       case "recenter": label = "⌖"; break;
       case "kbd": label = "⌨"; break;
+      case "cc": label = "CC"; if (en && subs.cur >= 0) g.fillStyle = "#ffd23a"; break;
     }
     if (r.id === "seek") {
       const x0 = r.x + 10, w = r.w - 20, y = cy - 14;
@@ -2600,11 +2641,166 @@ function barDraw(now) {
       }
       return;
     }
-    const px = r.id === "proj" ? 46 : r.id === "back" ? 46 : (r.id === "rew" || r.id === "fwd") ? 54 : 64;
+    const px = r.id === "proj" ? 46 : r.id === "back" ? 46 : (r.id === "rew" || r.id === "fwd" || r.id === "cc") ? 54 : 64;
     g.font = `600 ${px}px ${FONT}`;
     g.fillText(fitText(g, label, r.w - 16), cx, cy + 2);
   });
   uploadTex(U.T, U.c, 2048, 320);
+}
+
+// ── T3: subtitles. The laptop lists the tracks with the video ("subs"); one track's lines are fetched when it is
+// chosen: [[start, end, text], ...]. They are drawn at the bottom of the big screen (360 video: below where you
+// look). The card (CC on the bar, or d-pad up): track, timing (+ = text later), size. Choices are remembered.
+const SUB_SIZES = [0.8, 1, 1.25], SUB_SIZE_NAMES = ["Small", "Medium", "Large"];
+const subs = {list: [], url: null, cur: -1, cues: null, cache: {}, err: "", loading: false, offset: 0, size: 1,
+              card: false, hi: 0, text: "", shown: false, yaw: 0, gen: 0};
+const subsUi = uiCanvas(2048, 320), subsCardUi = uiCanvas(1024, 400);
+function subsPref() { try { return JSON.parse(localStorage.getItem("vrb_subs") || "{}") || {}; } catch (_) { return {}; } }
+function subsSavePref(o) { try { localStorage.setItem("vrb_subs", JSON.stringify({...subsPref(), ...o})); } catch (_) {} }
+{ const z = subsPref(); if (z.size >= 0 && z.size <= 2) subs.size = z.size; }
+function subsReset() {
+  subs.gen++; subs.list = []; subs.url = null; subs.cur = -1; subs.cues = null; subs.cache = {}; subs.err = "";
+  subs.loading = false; subs.offset = 0; subs.card = false; subs.text = ""; subs.shown = false;
+}
+function subsInit(m) {
+  subsReset();
+  subs.list = Array.isArray(m.subs) ? m.subs : [];
+  subs.url = m.subs_url || null;
+  if (!subs.list.length || !subs.url) { subs.list = []; return; }
+  const pref = subsPref(), L = subs.list, two = (x) => String(x || "").slice(0, 2).toLowerCase();
+  if (pref.on === false) return;                 // the last choice was "Off"
+  let i = pref.lang ? L.findIndex((t) => two(t.lang) === two(pref.lang) && !t.forced && (!t.auto || pref.auto)) : -1;
+  if (i < 0) i = L.findIndex((t) => t.default && !t.auto && !t.forced);
+  if (i < 0) i = L.findIndex((t) => !t.auto && !t.forced);
+  if (i < 0 && pref.auto) i = L.findIndex((t) => t.auto);
+  if (i >= 0) subsSelect(i, false);
+}
+function subsSelect(i, save = true) {
+  subs.cur = i; subs.cues = null; subs.err = ""; subs.text = "\u0000";
+  if (save) subsSavePref(i < 0 ? {on: false} : {on: true, lang: subs.list[i].lang, auto: !!subs.list[i].auto});
+  if (i < 0) return;
+  if (subs.cache[i]) { subs.cues = subs.cache[i]; return; }
+  const gen = subs.gen;
+  subs.loading = true;
+  fetch(withKey(subs.url) + "&i=" + i).then((r) => r.json()).then((d) => {
+    if (gen !== subs.gen) return;
+    if (!d || !Array.isArray(d.cues)) throw new Error((d && d.error) || "no lines");
+    subs.cache[i] = d.cues;
+    if (subs.cur === i) { subs.cues = d.cues; subs.text = "\u0000"; }
+  }).catch((e) => {
+    if (gen !== subs.gen || subs.cur !== i) return;
+    subs.err = "not available";
+    hudShow({title: "Subtitles: " + subs.list[i].label, text: "Could not load them (" + String(e && e.message || e).slice(0, 60) + ")"}, 3000);
+  }).finally(() => { if (gen === subs.gen) subs.loading = false; });
+}
+function subsAt(t) {                             // the text of the lines showing at time t ("" = none)
+  const C = subs.cues;
+  if (!C || !C.length) return "";
+  let lo = 0, hi = C.length - 1, k = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (C[mid][0] <= t) { k = mid; lo = mid + 1; } else hi = mid - 1; }
+  const on = [];
+  for (let j = k; j >= 0 && j > k - 12; j--) if (C[j][1] > t) on.unshift(C[j][2]);
+  return on.join("\n");
+}
+function subsWrap(g, text, maxW) {
+  const out = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const w of para.split(/\s+/)) {
+      const tryL = line ? line + " " + w : w;
+      if (line && g.measureText(tryL).width > maxW) { out.push(line); line = w; } else line = tryL;
+    }
+    if (line) out.push(line);
+  }
+  return out.slice(-3);                          // at most 3 lines on the screen
+}
+function subsDraw(text) {
+  const U = subsUi, g = U.g;
+  g.clearRect(0, 0, 2048, 320);
+  if (text) {
+    g.font = `600 64px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle"; g.lineJoin = "round";
+    const lines = subsWrap(g, text, 1900);
+    lines.forEach((ln, i) => {
+      const y = 320 - 44 - (lines.length - 1 - i) * 92, w = Math.min(2040, g.measureText(ln).width + 44);
+      g.fillStyle = "rgba(0,0,0,0.55)"; rr(g, 1024 - w / 2, y - 44, w, 88, 16); g.fill();
+      g.strokeStyle = "rgba(0,0,0,0.9)"; g.lineWidth = 8; g.strokeText(ln, 1024, y + 2);
+      g.fillStyle = "#ffffff"; g.fillText(ln, 1024, y + 2);
+    });
+  }
+  uploadTex(U.T, U.c, 2048, 320);
+}
+function subsTick(dt, R) {
+  const text = subs.cur >= 0 && subs.cues ? subsAt(mediaTime() - subs.offset) : "";
+  if (text !== subs.text) { subs.text = text; subsDraw(text); }
+  subs.shown = !!text;
+  if (!isCinema(state.proj)) {                   // 360 video: the lines drift after where you look
+    let d = headYawOf(R) - subs.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(d) > 20 * deg) subs.yaw += d * Math.min(1, dt * 2);
+  }
+}
+function subsQuad() {
+  const k = SUB_SIZES[subs.size];
+  if (isCinema(state.proj)) {
+    const C = cinemaParams(screenAspect(state.proj));
+    let h = C.h * 0.16 * k, w = h * 6.4;
+    if (w > C.w * 0.98) { w = C.w * 0.98; h = w / 6.4; }
+    // the player bar (22° down, 2 m away) would cover the lines: they move up above it while it shows
+    const base = C.y - C.h / 2 + C.h * 0.03, barTop = -(C.d - 0.03) * Math.tan(17 * deg);
+    const bottom = base + bar.a * Math.max(0, barTop - base);
+    return {M: I3, c: [0, bottom + h / 2, -(C.d - 0.03)], w, h};
+  }
+  return quadAt(subs.yaw, -16 * deg, 2.4, 1.6 * k, 0.25 * k);
+}
+function subsCardToggle(on) {
+  if (on && !subs.list.length) { hudShow({title: "No subtitles for this video", text: ""}, 2000); return; }
+  subs.card = on;
+  if (on) {                                      // the bar hides (it would cover the lines being adjusted)
+    subs.hi = 0;
+    bar.userHidden = true; bar.until = 0; bar.hi = -1; bar.hiSrc = "";
+  } else barShow(3000);
+}
+function subsChange(row, d, mult = 1) {
+  if (row === 0) {
+    const n = subs.list.length + 1;
+    subsSelect(((subs.cur + 1 + d) % n + n) % n - 1);
+  } else if (row === 1) {
+    subs.offset = clamp(Math.round((subs.offset + d * 0.1 * mult) * 10) / 10, -60, 60);
+  } else if (row === 2) {
+    subs.size = clamp(subs.size + d, 0, 2); subsSavePref({size: subs.size});
+  }
+}
+function subsButton(b) {
+  if (b === 11 || b === 12) subs.hi = clamp(subs.hi + (b === 12 ? 1 : -1), 0, 2);
+  else if (b === 13 || b === 14) subsChange(subs.hi, b === 14 ? 1 : -1);
+  else if (b === 0) subsChange(subs.hi, 1);
+  else if (b === 1 || b === 2) subsCardToggle(false);
+  else if (b === 3 && subs.hi === 1) subs.offset = 0;   // Y on Timing = back to 0
+}
+function subsCardQuad() { return quadAt(isCinema(state.proj) ? 0 : subs.yaw, 6 * deg, 1.9, 1.0, 0.39); }
+function subsCardDraw() {
+  const U = subsCardUi, g = U.g, tr = subs.list[subs.cur];
+  const name = subs.cur < 0 ? "Off" : tr.label + (subs.loading ? " (loading…)" : subs.err ? " (" + subs.err + ")" : "");
+  const off = (subs.offset > 0 ? "+" : subs.offset < 0 ? "−" : "") + Math.abs(subs.offset).toFixed(1) + " s";
+  const key = [name, off, subs.size, subs.hi].join("|");
+  if (U.key === key) return;
+  U.key = key;
+  g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 1024, 400);
+  g.strokeStyle = "#2b3b5c"; g.lineWidth = 6; g.strokeRect(3, 3, 1018, 394);
+  g.textBaseline = "middle"; g.textAlign = "left"; g.fillStyle = "#f2f5fa"; g.font = `700 46px ${FONT}`;
+  g.fillText("Subtitles", 36, 50);
+  const rows = [["Track", name], ["Timing", off], ["Size", SUB_SIZE_NAMES[subs.size]]];
+  rows.forEach(([l, v], i) => {
+    const y = 128 + i * 88, on = subs.hi === i;
+    g.fillStyle = on ? "#1d2a44" : "#121826"; rr(g, 20, y - 38, 984, 76, 16); g.fill();
+    if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 5; g.stroke(); }
+    g.textAlign = "left"; g.fillStyle = "#dfe6f2"; g.font = `600 38px ${FONT}`; g.fillText(l, 48, y);
+    g.textAlign = "right"; g.fillStyle = "#ffd23a"; g.fillText(fitText(g, "◀ " + v + " ▶", 760), 976, y);
+  });
+  g.textAlign = "left"; g.fillStyle = "#8a96ad"; g.font = `500 26px ${FONT}`;
+  g.fillText(subs.hi === 1 ? "Timing: + = text later, − = earlier (hold = faster, Y = 0)   B = close"
+                           : "d-pad: choose / change   B = close", 36, 376);
+  uploadTex(U.T, U.c, 1024, 400);
 }
 
 // ── D5: windows from the controller ─────────────────────────────────────────
@@ -2689,6 +2885,14 @@ function updatePointer(R) {
   if (!state.ptrTarget && chromeVisible()) {
     const h = hitQuad(chromeQuad(), o, dir);
     if (h) { state.ptrTarget = "chrome"; state.ptrHit = {p: h.p, t: h.t}; state.chromeHit = chromeItemAt(h.u, h.v); }
+  }
+  if (!state.ptrTarget && state.mode === "vr" && subs.card) {
+    const h = hitQuad(subsCardQuad(), o, dir);
+    if (h) {
+      const row = Math.floor((h.v * 400 - 90) / 88);
+      if (row >= 0 && row < 3) subs.hi = row;
+      state.ptrTarget = "subs"; state.ptrHit = {p: h.p, t: h.t};
+    }
   }
   if (!state.ptrTarget && state.mode === "vr" && bar.a > 0.5) {
     const h = hitQuad(barQuad(), o, dir);
@@ -2836,8 +3040,10 @@ function onButton(b) {
   if (kb.open && kbButton(b)) return;
   if (b === 8 && fullScreenView()) { scrAdjToggle(true); return; }   // R3: move / resize the big screen
   if (b === 6) { startHold = {done: false}; return; }   // tap = recentre (on release), hold = home (planets)
+  if (subs.card && state.mode === "vr" && b !== 6 && b !== 4) { subsButton(b); return; }
   if (state.mode === "vr") {
     switch (b) {
+      case 11: subsCardToggle(true); break;
       case 0: pressA(); break;
       case 1: exitVr(); break;
       case 2:
@@ -2862,6 +3068,7 @@ function onButton(b) {
       else if (resolving) {                      // cancel the video that is getting ready, stay on this page
         send({t: "vr", action: "exit"}); resolving = false;
         hudShow({title: "Cancelled", text: ""}, 1500);
+        backToApp();
       } else nav("back");
       break;
     case 2:
@@ -2893,6 +3100,10 @@ function onButtonHeld(b, held, now) {
     return;
   }
   if (held < 400) return;
+  if (subs.card && subs.hi === 1 && (b === 13 || b === 14)) {     // held: timing keeps moving (faster after 2 s)
+    if (now - holdRepeat[b] >= 110) { holdRepeat[b] = now; subsChange(1, b === 14 ? 1 : -1, held > 2000 ? 5 : 1); }
+    return;
+  }
   if (gal.open && !launcher.open && b >= 11 && b <= 14) {      // held d-pad keeps moving through the gallery
     if (now - holdRepeat[b] >= 120) { holdRepeat[b] = now; galButton(b); }
     return;
@@ -3087,8 +3298,17 @@ function sendPerf() {                              // every 5 s
              p95: iv.length ? r(iv[Math.floor(iv.length * 0.95)], 10) : 0,
              page: r(perf.page / 5, 10), dec: perf.decN ? r(perf.dec / perf.decN, 10) : 0,
              scale: renderScale(), w: canvas.width, h: canvas.height, mode: state.mode, proj: state.proj || "",
-             stereo: !!state.stereo};
+             stereo: !!state.stereo, room: theater.a > 0 ? 1 : 0, waits: perf.waits || 0, vtex: VTEX};
+  perf.waits = 0;
   if (state.mode === "vr" && video.videoWidth) m.vres = video.videoWidth + "x" + video.videoHeight;
+  if (state.mode === "vr") {
+    m.pb = pb.mode;
+    try {
+      const el = pb.mode === "split" ? aud : video, b = el.buffered, t = el.currentTime;
+      for (let i = 0; i < b.length; i++) if (t >= b.start(i) - 0.3 && t <= b.end(i)) m.ahead = r(b.end(i) - t, 10);
+      if (m.ahead === undefined) m.ahead = 0;
+    } catch (_) {}
+  }
   try {
     const q = video.getVideoPlaybackQuality && video.getVideoPlaybackQuality();
     if (q) {
@@ -3104,6 +3324,8 @@ function sendPerf() {                              // every 5 s
   if (!document.hidden) send(m);
 }
 setInterval(sendPerf, 5000);
+video.addEventListener("waiting", () => { perf.waits = (perf.waits || 0) + 1; });
+aud.addEventListener("waiting", () => { if (pb.mode === "split") perf.waits = (perf.waits || 0) + 1; });
 
 function resize() {
   const dpr = (DPR_OVERRIDE || Math.min(window.devicePixelRatio || 1, state.stereo ? 3 : 2)) * renderScale();   // B3
@@ -3242,8 +3464,8 @@ function treeDraw() {
 function treeQuad() { const M = rotY(launcher.yaw); return {M, c: mv3(M, [0, 0, -TREE_D - 0.05]), w: 2.0, h: 3.0}; }
 function homeHelp() {
   return homeTheme === "orbit" ? "Spin: left stick / LB RB (hold = faster). The one in front is chosen.  A = open  Y = theme"
-       : homeTheme === "tree" ? "Look at an app or use the d-pad.  A = open  Y = theme  B = close"
-       : "Look at a planet and press A.  Y = theme  B = close";
+       : homeTheme === "tree" ? "Look at an app or use the d-pad.  A = open  Y = theme"
+       : "Look at a planet and press A.  Y = theme";
 }
 function homeThemeNext() {
   homeTheme = HOME_THEMES[(HOME_THEMES.indexOf(homeTheme) + 1) % HOME_THEMES.length];
@@ -3327,7 +3549,7 @@ function launcherButton(b) {
     launcher.hiSrc = "pad";
   } else if (b === 0) {
     if (launcher.hi >= 0) launchApp(APPS[launcher.hi]); else hint("Look at a planet first", 1500);
-  } else if (b === 1) launcherToggle(false);
+  } else if (b === 1) hudShow({title: "Home", text: "Open the Browser planet to browse.  Hold Start anywhere = Home"}, 2500);
 }
 function launchApp(app) {
   launcherToggle(false);
@@ -3646,7 +3868,7 @@ const SEATS = ["chairs", "grass", "empty"], SEAT_NAMES = {chairs: "Chairs", gras
 const ROOM = {eye: 1.2, slope: 0.29, ceil: 3.4, back: 2.5};      // eye 1.2 m above our floor; rows step down
 function theaterSave() { try { localStorage.setItem("vrb_theater", JSON.stringify({seat: theater.seat, forAll: theater.forAll})); } catch (_) {} }
 function theaterWanted() {
-  if (theater.menu) return true;
+  if (theater.menu || (theater.resume && appLoading())) return true;
   return (theater.forAll || theater.active) && ((state.mode === "vr" && isCinema(state.proj)) || state.mode === "screen");
 }
 function roomTex(w, h, draw) {                   // a repeating canvas texture, drawn once
@@ -3765,10 +3987,21 @@ function drawSeats(VP) {
   gl.uniform3f(U.uTint, tn[0], tn[1], tn[2]);
   if (theater.seat === "chairs") {
     bindTex(t.chair); gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, a);
-    for (let z = front + 1.3 + ((-1.5 - (front + 1.3)) % 1.2 + 1.2) % 1.2; z <= -1.45; z += 1.2) {   // far rows first
-      const y = floorY(z) + 0.45;
-      for (let x = -half + 0.7; x <= half - 0.7; x += 0.68) drawMesh(QUAD, modelRS(I3, [0.28, 0.43, 1], [x, y, z]));
+    const key = front.toFixed(2) + "|" + half.toFixed(2);
+    if (!theater.chairs || theater.chairs.key !== key) {
+      if (theater.chairs) freeMesh(theater.chairs.mesh);
+      const v = [], idx = [];
+      for (let z = front + 1.3 + ((-1.5 - (front + 1.3)) % 1.2 + 1.2) % 1.2; z <= -1.45; z += 1.2) {   // far rows first
+        const y = floorY(z) + 0.45;
+        for (let x = -half + 0.7; x <= half - 0.7; x += 0.68) {
+          const k = v.length / 5;
+          v.push(x - 0.28, y - 0.43, z, 0, 1,  x + 0.28, y - 0.43, z, 1, 1,  x + 0.28, y + 0.43, z, 1, 0,  x - 0.28, y + 0.43, z, 0, 0);
+          idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+        }
+      }
+      theater.chairs = {key, mesh: makeMesh(v, idx)};
     }
+    drawMesh(theater.chairs.mesh, IDENT);
   } else if (theater.seat === "grass") {
     bindTex(t.tuft); gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, a);
     for (let k = 0; k < 70; k++) {
@@ -3780,22 +4013,21 @@ function drawSeats(VP) {
 }
 // the room's colour follows the screen: a few rows of the screen picture, averaged, 4 times a second
 function theaterSample(now) {
-  if (now - theater.sampledAt < 250) return;
+  if (now - theater.sampledAt < 1000) return;
   theater.sampledAt = now;
-  const T = state.mode === "vr" ? videoTex : state.mode === "screen" ? screenTex() : null;
   let col = [0.45, 0.48, 0.62];                  // nothing playing: a calm blue-grey
-  if (T && T.w > 8 && T.h > 8) {
+  if (state.mode === "screen") return;           // the live page / desktop: the room keeps its colour
+  if (state.mode === "vr" && video.readyState >= 2 && video.videoWidth) {
     try {
-      theater.fb = theater.fb || gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, theater.fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, T.tex, 0);
-      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
-        const w = Math.min(T.w, 2048), px = new Uint8Array(w * 4);
-        let r = 0, g2 = 0, b = 0, n = 0;
-        for (const f of [0.25, 0.5, 0.75]) {
-          gl.readPixels(0, Math.floor(T.h * f), w, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
-          for (let i = 0; i < w; i += 8) { r += px[i * 4]; g2 += px[i * 4 + 1]; b += px[i * 4 + 2]; n++; }
-        }
+      if (!theater.sc) {
+        theater.sc = document.createElement("canvas"); theater.sc.width = 16; theater.sc.height = 9;
+        theater.sg = theater.sc.getContext("2d", {willReadFrequently: true});
+      }
+      theater.sg.drawImage(video, 0, 0, 16, 9);
+      const px = theater.sg.getImageData(0, 2, 16, 5).data;
+      let r = 0, g2 = 0, b = 0, n = 0;
+      for (let i = 0; i < px.length; i += 4) { r += px[i]; g2 += px[i + 1]; b += px[i + 2]; n++; }
+      {
         if (n) {
           const k = 1 / (255 * n), lum = (r + g2 + b) * k / 3;
           // dim screen = dark room; bright screen = the room lights up in its colours
@@ -3804,7 +4036,6 @@ function theaterSample(now) {
         }
       }
     } catch (_) {}
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
   theater.tintT = col;
 }
@@ -4067,10 +4298,12 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
     }
   }
   if (seatsLate) drawSeats(VP);
+  if (vr && subs.shown && state.videoA > 0.5) drawUiQuad(subsUi.T, subsQuad(), state.videoA);   // T3: subtitles
   // tab strip + address bar
   if (chromeVisible()) drawUiQuad(chromeUi.T, chromeQuad(), state.panelA);
   // VR player bar
   if (vr && bar.a > 0.002) drawUiQuad(barUi.T, barQuad(), bar.a);
+  if (vr && subs.card) drawUiQuad(subsCardUi.T, subsCardQuad(), 1);
   // gallery grid / Home (planets, tree, orbit) — under the HUD card
   if (gal.a > 0 && gal.ui) drawUiQuad(gal.ui.T, galQuad(), gal.a);
   if (launcher.a > 0 && homeTheme === "tree") drawUiQuad(treeUi.T, treeQuad(), launcher.a * 0.95);
@@ -4125,7 +4358,9 @@ function frame(t) {
   // fades: panel out / video in once the first video frame is up; panel -> cinema in "screen" mode
   const showVideo = state.mode === "vr" && (videoHasFrame || !!demoVideoSrc);
   state.videoA = approach(state.videoA, showVideo ? 1 : 0, dt, 0.25);
-  state.panelA = approach(state.panelA, showVideo || launcher.open || gal.open || theater.menu ? 0 : 1, dt, 0.2);   // home: the browser fades away
+  // a Theater / Gallery video (or one in the theater room) waiting for its first picture: no browser page meanwhile
+  const vrWait = state.mode === "vr" && (theater.resume || gal.resume || theaterWanted());
+  state.panelA = approach(state.panelA, showVideo || vrWait || launcher.open || gal.open || theater.menu || appLoading() ? 0 : 1, dt, 0.2);   // home: the browser fades away
   state.cinemaT = approach(state.cinemaT, state.mode === "screen" ? 1 : 0, dt, 0.3);
   if (state.panelA > 0.995) state.panelA = 1; if (state.panelA < 0.003) state.panelA = 0;
   if (state.videoA > 0.995) state.videoA = 1; if (state.videoA < 0.003) state.videoA = 0;
@@ -4143,7 +4378,7 @@ function frame(t) {
   if (theater.a < 0.003) theater.a = 0;
   if (theater.a > 0) {
     theaterSample(now);
-    for (let i = 0; i < 3; i++) theater.tint[i] = approach(theater.tint[i], theater.tintT[i], dt, 0.4);
+    for (let i = 0; i < 3; i++) theater.tint[i] = approach(theater.tint[i], theater.tintT[i], dt, 0.8);
   }
   gal.scroll = Math.abs(gal.scrollT - gal.scroll) < 0.002 ? gal.scrollT : approach(gal.scroll, gal.scrollT, dt, 0.06);
   if (gal.a < 0.003) gal.a = 0;
@@ -4153,6 +4388,7 @@ function frame(t) {
     if (!location.host) drawPlaceholder("VR Browser", "Opened without the laptop server");
     else if (state.link === "connecting") drawPlaceholder("Connecting to the laptop…", "");
   }
+  if (uiWhere() !== uiSent) { uiSent = uiWhere(); send({t: "ui", where: uiSent}); }
   updatePointer(R);
   resize();
   badgeWatch(now);
@@ -4163,6 +4399,8 @@ function frame(t) {
   if (launcher.a > 0 && homeTheme === "tree") treeDraw();
   if (gal.a > 0) galDraw();
   if (state.mode === "vr" && bar.a > 0.002) barDraw(now);
+  if (state.mode === "vr") subsTick(dt, R);
+  if (subs.card) subsCardDraw();
   if (kb.open) kbDraw(now);
   const W = canvas.width, Hh = canvas.height;
   gl.enable(gl.SCISSOR_TEST);

@@ -126,6 +126,12 @@ Start again closes it.
   with HEVC (x265), 10-bit picture or AC3 / E-AC3 / DTS sound are streamed by the laptop as MP4 the phone can
   play: an H.264 picture is only repacked (very light), anything else is converted to H.264 by the laptop's
   Intel GPU while it plays (a few seconds to start). Jumping anywhere works (the stream restarts there).
+- **Subtitles**: gallery videos use `.srt` / `.vtt` / `.ass` files next to them (`Movie.srt`, `Movie.en.srt`,
+  `Movie.English.forced.srt` ...) and the text subtitle tracks inside MKV / MP4 files (picture subtitles such as
+  PGS are not supported); YouTube videos get their own subtitles and the automatic captions. The lines show at
+  the bottom of the big screen (above the player bar while it shows). **CC** on the player bar or **d-pad ↑**
+  opens the card: **Track** (or Off), **Timing** (+ = text later; hold = faster, Y = back to 0), **Size**. The
+  track language, on/off and size are remembered.
 - **Theater**: a modern dark cinema around the big screen: a starry ceiling, dark slat walls with light strips,
   and the room picks up the colours of what is playing. A menu in front of you: **Seating** (Chairs / Grass /
   Empty, ◀ ▶), **Room for all videos** (On: browser, YouTube and gallery videos on the big screen play in the
@@ -138,7 +144,7 @@ Start again closes it.
 - **Games**: coming soon.
 
 The phone draws the planets itself, so they cost the laptop nothing. **B in an app** (Gallery, Theater, Desktop)
-goes back step by step and finally **Home** (the planets); B on Home = the browser.
+goes back step by step and finally **Home** (the planets); B on Home stays Home (open the Browser planet to browse).
 
 ## Full screen and the big screen
 
