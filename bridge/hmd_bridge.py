@@ -10,6 +10,7 @@ Quick start (from the project folder):
     .venv\\Scripts\\python bridge\\hmd_bridge.py --adb --open / --video game     # stream the running Godot game window
 
 Video sources:  off | test (ffmpeg pattern) | game (the game window itself, recommended) | desktop (GDI screen region) | dda
+                | push (the game sends its own frames instead of window capture, see docs/GPU_NVIDIA.md)
 Encoders:       qsv (Intel Quick Sync on the UHD 620, low CPU) | x264 (CPU fallback)
                 Note: the GeForce MX130 has no NVENC, so h264_nvenc will not work on this laptop.
 """
@@ -135,7 +136,9 @@ def find_game_window(title_prefix: str) -> tuple[int, str]:
     return int(best), text(best)
 
 
-def ffmpeg_command(a: argparse.Namespace) -> list[str]:
+def ffmpeg_command(a: argparse.Namespace, zero_copy: bool = False) -> list[str]:
+    """zero_copy: window capture stays on the Intel GPU into Quick Sync (--video game + qsv only;
+    ~90% less ffmpeg CPU). Returns the normal command when zero-copy can't be set up."""
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found. Install it with:  winget install Gyan.FFmpeg  (then reopen the terminal)")
@@ -143,6 +146,20 @@ def ffmpeg_command(a: argparse.Namespace) -> list[str]:
     fps = str(a.fps)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "warning", "-fflags", "nobuffer", "-flags", "low_delay"]
     vf_prefix = ""
+    gop = str(a.fps)  # one keyframe per second → fast recovery after dropped frames
+    bitrate = a.bitrate
+
+    if zero_copy and a.video == "game" and a.encoder == "qsv":
+        import qsv_capture
+        hwnd, title = find_game_window(a.title)
+        zc = qsv_capture.zero_copy_input(ffmpeg, f"gfxcapture=hwnd={hwnd}:capture_cursor=0:max_framerate={fps}",
+                                         size=(w, h))
+        if zc:
+            print(f"\n[video] capturing window {hwnd:#x} '{title}' (zero-copy on the Intel GPU)")
+            return cmd + zc + ["-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main",
+                               "-bf", "0", "-g", gop, "-async_depth", "1", "-b:v", bitrate, "-maxrate", bitrate,
+                               *qsv_capture.RANGE_FIX,
+                               "-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
 
     if a.video == "test":
         cmd += ["-re", "-f", "lavfi", "-i", f"testsrc2=size={w}x{h}:rate={fps}"]
@@ -164,11 +181,16 @@ def ffmpeg_command(a: argparse.Namespace) -> list[str]:
         print(f"\n[video] capturing window {hwnd:#x} '{title}'")
         cmd += ["-f", "lavfi", "-i", f"gfxcapture=hwnd={hwnd}:capture_cursor=0:max_framerate={fps}"]
         vf_prefix = "hwdownload,format=bgra,"
+    elif a.video == "push":
+        # Direct push: the game (frame_pusher.gd, started with -- --push) connects and sends raw
+        # RGBA frames instead of being window-captured (see docs/GPU_NVIDIA.md).
+        # --size must match the game's window size (1600x720 for both projects).
+        print(f"\n[video] waiting for the game to push frames on tcp://127.0.0.1:{a.push_port}")
+        cmd += ["-f", "rawvideo", "-pix_fmt", "rgba", "-video_size", f"{w}x{h}", "-framerate", fps,
+                "-i", f"tcp://127.0.0.1:{a.push_port}?listen=1&listen_timeout=15000"]
     else:
         raise ValueError(a.video)
 
-    gop = str(a.fps)  # one keyframe per second → fast recovery after dropped frames
-    bitrate = a.bitrate
     if a.encoder == "qsv":
         cmd += ["-vf", f"{vf_prefix}scale={w}:{h},format=nv12",
                 "-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main",
@@ -252,33 +274,46 @@ async def stream_video(ws: WebSocket) -> None:
     def emit(kind, payload):  # runs on the reader thread
         loop.call_soon_threadsafe(deliver, kind, payload)
 
+    global ZERO_COPY_OK
+    attempts = [True, False] if ZERO_COPY_OK and ARGS.video == "game" and ARGS.encoder == "qsv" else [False]
+    proc = None
     try:
-        cmd = ffmpeg_command(ARGS)
-    except RuntimeError as e:
-        print(f"\n[video] {e}")
-        await ws.send_text(json.dumps({"error": str(e)}))
-        return
+        for zero_copy in attempts:
+            try:
+                cmd = ffmpeg_command(ARGS, zero_copy=zero_copy)
+            except RuntimeError as e:
+                print(f"\n[video] {e}")
+                await ws.send_text(json.dumps({"error": str(e)}))
+                return
 
-    print(f"\n[video] starting: {ARGS.video} {ARGS.size[0]}x{ARGS.size[1]}@{ARGS.fps} via {ARGS.encoder}")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, bufsize=0)
-    threading.Thread(target=flv_reader, args=(proc, emit), daemon=True).start()
-    t0 = time.perf_counter()
-    try:
-        while True:
-            msg = await queue.get()
-            if msg is None:
-                print(f"\n[video] ffmpeg stopped (exit code {proc.poll()})")
+            print(f"\n[video] starting: {ARGS.video} {ARGS.size[0]}x{ARGS.size[1]}@{ARGS.fps} via {ARGS.encoder}")
+            proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, bufsize=0)
+            threading.Thread(target=flv_reader, args=(proc, emit), daemon=True).start()
+            t0 = time.perf_counter()
+            got_any = False
+            while True:
+                msg = await queue.get()
+                if msg is None:
+                    print(f"\n[video] ffmpeg stopped (exit code {proc.poll()})")
+                    break
+                await ws.send_bytes(msg)
+                got_any = True
+                state["sent"] += 1
+                if time.perf_counter() - t0 >= 5:
+                    print(f"\n[video] sent {state['sent'] / (time.perf_counter() - t0):.1f} fps, "
+                          f"dropped {state['dropped']}")
+                    t0, state["sent"], state["dropped"] = time.perf_counter(), 0, 0
+            proc.kill()
+            if got_any:
                 break
-            await ws.send_bytes(msg)
-            state["sent"] += 1
-            if time.perf_counter() - t0 >= 5:
-                print(f"\n[video] sent {state['sent'] / (time.perf_counter() - t0):.1f} fps, "
-                      f"dropped {state['dropped']}")
-                t0, state["sent"], state["dropped"] = time.perf_counter(), 0, 0
+            if zero_copy:      # never produced a frame: use the normal chain from now on
+                ZERO_COPY_OK = False
+                print("\n[video] zero-copy capture did not start; using the normal capture chain")
     except Exception:  # disconnect, keepalive timeout, closed socket
         print("\n[video] phone disconnected")
     finally:
-        proc.kill()
+        if proc is not None:
+            proc.kill()
 
 
 # ── Web app ──────────────────────────────────────────────────────────────────
@@ -385,6 +420,7 @@ NO_CACHE = {"Cache-Control": "no-store"}
 # in phone_host/cert/bridge_token.txt (git-ignored) so a home-screen app keeps working.
 ACCESS_KEY: str | None = None
 VIDEO_WS = None      # only one video viewer at a time (each one costs an ffmpeg + encoder)
+ZERO_COPY_OK = True  # --video game + qsv: capture stays on the Intel GPU (off after one failure or with --no-zero-copy)
 
 
 def _key_ok(conn) -> bool:
@@ -520,7 +556,7 @@ async def ws_video(ws: WebSocket):
         except Exception:
             pass
     if ARGS.video == "off":
-        await ws.send_text(json.dumps({"error": "video is off (start the bridge with --video game|test|desktop|dda)"}))
+        await ws.send_text(json.dumps({"error": "video is off (start the bridge with --video game|push|test|desktop|dda)"}))
         await ws.close()
         return
     try:
@@ -547,8 +583,12 @@ def main() -> None:
     ap.add_argument("--godot-host", default="127.0.0.1")
     ap.add_argument("--godot-port", type=int, default=9100)
     ap.add_argument("--settings-port", type=int, default=9101, help="UDP port for lens settings from Godot")
-    ap.add_argument("--video", choices=["off", "test", "game", "desktop", "dda"], default="off")
+    ap.add_argument("--video", choices=["off", "test", "game", "push", "desktop", "dda"], default="off")
+    ap.add_argument("--push-port", type=int, default=9102,
+                    help="TCP port the game pushes raw frames to with --video push")
     ap.add_argument("--encoder", choices=["qsv", "x264"], default="qsv")
+    ap.add_argument("--no-zero-copy", action="store_true",
+                    help="--video game: copy frames through the CPU like before (if zero-copy shows wrong colours)")
     ap.add_argument("--size", type=lambda s: parse_pair(s, "x"), default=(1600, 720),
                     help="stream size WxH (default 1600x720; match the phone's screen)")
     ap.add_argument("--offset", type=lambda s: parse_pair(s, ","), default=(0, 0),
@@ -559,6 +599,8 @@ def main() -> None:
     ap.add_argument("--wifi", action="store_true",
                     help="no cable: serve HTTPS on the home Wi-Fi (default port 8444) with the phone_host certificate")
     ARGS = ap.parse_args()
+    global ZERO_COPY_OK
+    ZERO_COPY_OK = not ARGS.no_zero_copy
     if ARGS.wifi and ARGS.port == 8080:
         ARGS.port = 8444
 

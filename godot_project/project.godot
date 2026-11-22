@@ -14,6 +14,10 @@ config/name="Cross Reality HMD"
 run/main_scene="res://school.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 
+[autoload]
+
+FramePusher="*res://scripts/frame_pusher.gd"
+
 [display]
 
 window/size/viewport_width=1600

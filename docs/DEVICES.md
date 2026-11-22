@@ -2,7 +2,7 @@
 
 This file records every device used in **MVR - Mobile Virtual Reality**. The project turns a phone in a cardboard-style headset into a VR display driven by a Windows laptop. For each device it gives the specs, the measured numbers, the limits we hit and the issues we faced, with the status of each.
 
-Period covered: **2026-11-14 to 2026-11-15**. Later dates win where the notes conflict. Real conflicts are flagged with **CONFLICT**.
+Period covered: **2026-11-14 to 2026-11-16**. Later dates win where the notes conflict. Real conflicts are flagged with **CONFLICT**.
 
 **Evidence tags** (each claim carries one):
 
@@ -26,6 +26,7 @@ Where it started: the owner first tried a SteamVR phone bridge. It was "too proc
 | # | Mode | How it works | Transport |
 |---|---|---|---|
 | 1 | **Wired streaming** (`start_hmd.bat`, `start_home.bat`) | 1. Godot 4.7 window → ffmpeg `gfxcapture` → `h264_qsv` → FLV pipe → `hmd_bridge.py` (FastAPI) → WebSocket `/ws/video` → phone Chrome `hmd.html` (WebCodecs H.264 → WebGL2 with lens correction and timewarp).<br>2. Pose: phone `/ws/pose` → bridge → UDP `127.0.0.1:9100` → Godot.<br>3. Lens settings: Godot → UDP 9101 → bridge → phone. | USB, `adb reverse tcp:8080` (phone `http://localhost:8080`) |
+| 1b | **Wired, direct push** (`start_hmd_nvidia.bat`) | Like mode 1, but the game pushes its own frames (async readback → raw RGBA over TCP 9102) to ffmpeg → `h264_qsv` instead of being window-captured. Since the 11-16 driver repair, plain mode 1 also renders on the MX130 at ~59.5 fps, so this is an alternative (needed only for a hidden window or a broken driver). See [GPU_NVIDIA.md](GPU_NVIDIA.md). | USB, as mode 1 |
 | 2 | **Wi-Fi bridge** (`start_home_wifi.bat`, `hmd_bridge.py --wifi`) | Same pipeline as mode 1, served over HTTPS. Needs a `?k=` access key. | Wi-Fi, HTTPS 8444 |
 | 3 | **Phone-hosted** (`phone_host_test.bat` → `phone_host/server.py`) | The phone renders a WebGL scene, or `/game/` (a Godot 4.7 Web export), itself. The laptop only serves files and relays the Xbox pad. | Wi-Fi, HTTPS 8443 (+ HTTP 8080 for redirect and `/ca.crt`) |
 | 4 | **Home Space** (`start_home.bat`) | A 3-floor library Godot project plus `media_service.py`: video via ffmpeg, and a browser via a headless Edge CDP screencast. Streamed through mode 1 or 2. | Media service on 127.0.0.1:8090 |
@@ -104,8 +105,8 @@ Thermals: **not measured**.
 - **No NVENC** on the MX130. Hardware H.264 encoding has to use Quick Sync on the UHD 620.
 - **Optimus:** Desktop Duplication (`ddagrab`) fails because ffmpeg runs on the MX130 while the screen belongs to the UHD 620. Setting ffmpeg to Power saving in Windows Graphics settings does not fix it. [TEST, 2026-11-15]
 - `gdigrab` captures a screen region. It is slow, and it picks up any window that covers the game. The 125% scaling also shifts coordinates.
-- **Godot renders on the UHD 620, not the MX130.** NVIDIA driver 582.28 does not register its Vulkan driver for the MX130, so Godot's Vulkan only sees Intel and `--gpu-index 1` does nothing. Workaround: set `VK_ADD_DRIVER_FILES` to NVIDIA's `nv-vk64.json` in the driver store (its folder name changes with every driver update); a clean NVIDIA driver reinstall should fix the registration. [TEST, 2026-11-15]
-- **Window capture breaks when the game renders on the MX130** (see the GPU table below), so the current capture pipeline effectively forces Intel rendering.
+- **Until 2026-11-16 Godot rendered on the UHD 620, not the MX130.** The driver 582.28 install was missing `VulkanDriverName` (its own INF defines it), so Godot's Vulkan saw only Intel. **Repaired 11-16** by removing the device and rescanning (reinstall from the driver store). Godot now picks the **MX130 by default** (`--gpu-index 1` = Intel). [TEST]
+- Window capture of an MX130-rendered game stalled (1–17 fps) only while the driver was half-registered and Godot used the `VK_ADD_DRIVER_FILES` workaround, which lacks NVIDIA's Optimus present layers. After the repair it runs at 53 fps. [TEST 11-16]
 - Godot Web export runs as "OpenGL ES 3.0 (WebGL 2.0) - Compatibility", Emscripten 4.0.20, **single-threaded, no GDExtension**. `index.wasm` is ~39.5 MB [TEST].
 - No single Python interpreter has every package. The `.venv` has fastapi/uvicorn/cryptography/psutil; system Python 3.14 has yt-dlp. The server runs in `.venv` and calls yt-dlp as a subprocess.
 - The console uses a non-UTF-8 legacy code page, so printing JSON can raise `UnicodeEncodeError`. Set `PYTHONIOENCODING=utf-8`.
@@ -122,7 +123,13 @@ Thermals: **not measured**.
 | Godot reads back each frame (async `texture_get_data_async`) | ~92 fps; steady 60 when capped (278 MB/s) | 52–61 fps |
 | Window capture (`gfxcapture`) of the game window | Vulkan: 4 frames in 6 s (~17 fps with vsync off); D3D12: ffmpeg cannot open it; OpenGL: 1 frame | 52 fps |
 
-**Conclusion:** the MX130 renders over twice as fast, but only a "direct push" pipeline can use it: Godot reads back each finished frame asynchronously and pipes raw frames to ffmpeg, which still encodes on Quick Sync. That skips window capture, lets the game window stay hidden, and leaves the Intel chip only the encoding (planned as Phase 5 in `home_space/PLAN.md`).
+| Full pipeline to a fake phone, steady state (2026-11-16) | NVIDIA + push + QSV **55–60 fps**; + x264 **59–60 fps** | Today's path (Intel + gfxcapture + QSV) **44–58 fps** |
+| Quick Sync headroom while the game runs (test pattern) | 79–91 fps | **46 fps** |
+| Readback delay (request → pixels on the CPU) | 27–31 ms (≈ 1 frame more than present) | 43 ms |
+
+**After the driver repair (11-16), fake phone, steady state:** Intel + capture ~57 fps; **MX130 + capture ~59.5 fps**; MX130 + direct push ~60 fps; CPU ~30% each.
+
+**Conclusion:** the MX130 renders over twice as fast and, with the driver repaired, the normal window-capture path (`play_game.bat` or F5, then `start_hmd.bat`) uses it with no extra delay. Direct push (`start_hmd_nvidia.bat`) also works and is kept for a hidden game window later. Rows above marked with the window-capture stall were measured before the repair. Full record: [GPU_NVIDIA.md](GPU_NVIDIA.md). Not yet tried in the headset.
 **Also noted:** many desktop apps (Start menu, Notepad, VS Code) run on the MX130, suggesting the NVIDIA Control Panel global preference is "High-performance". "Auto-select" with the NVIDIA chip chosen only for Godot would save heat and battery (not yet changed).
 
 ### Issues faced
@@ -133,7 +140,7 @@ Thermals: **not measured**.
 | 11-14 14:53 | FLV DataOffset misread; end-of-stream could be lost when the queue was full | Code bugs found in review before the first run | Fixed in code; parser test passes | **Fixed** [TEST] |
 | 11-14 15:20 | "ffmpeg not found" right after the winget install | VS Code terminal had the old PATH | Bridge searches winget's Links/Packages folders | **Fixed** |
 | 11-14 15:36 | ffmpeg restarted every ~2 s; no video on the phone | `read_exact` treated a partial pipe read of a big keyframe as end of stream | Loop until all n bytes arrive | **Fixed** [TEST; USER 30 fps, 0 drops] |
-| 11-14 15:38 | `ddagrab`: "Selected output not supported" / "Generic error in an external library" | Optimus GPU mismatch | Settings > Display > Graphics > ffmpeg.exe > "Power saving" (manual; the automated registry change was blocked) | **Open / untested**; superseded by gfxcapture |
+| 11-14 15:38 | `ddagrab`: "Selected output not supported" / "Generic error in an external library" | Optimus GPU mismatch | Settings > Display > Graphics > ffmpeg.exe > "Power saving" | **Won't fix**: still fails with Power saving set [TEST 11-15]; superseded by gfxcapture and direct push |
 | 11-14 16:12 | Phone showed VS Code instead of the game | Fixed-region capture (0,0 1600×720); game window was elsewhere; 125% scaling | `--video game` = gfxcapture by window handle; skips the editor's same-titled floating Game window | **Fixed** [TEST ~52 fps] |
 | 11-14 16:12 | Bridge crashed with "keepalive ping timeout" | Slow phone connection | Exceptions caught; ping interval 20 s / timeout 60 s | **Fixed** (not retested on phone) |
 | 11-14 | gfxcapture bridge test logged "h264_qsv Error submitting a packet to the muxer: Invalid argument (-22)" | Probably shutdown; not investigated | None | **Open** (harmless so far) |
@@ -148,14 +155,19 @@ Thermals: **not measured**.
 | 11-15 16:17 | "Failed to create PositionWorklet" / worklet load AbortError | Likely server restarts and port contention during tests | AudioContext wrapper rewritten as a Proxy | **Likely fixed / intermittent** [TEST] |
 | 11-15 16:35 | Own account locked out of the cert files (PermissionError) | `icacls /inheritance:r` with an `(OI)(CI)` grant left the files with empty ACLs | Lock the folder; files inherit | **Fixed** [TEST] |
 | 11-15 18:14 | A development session ended abruptly and left servers and a hidden Brave process running | Session interrupted | Processes stopped by ID; Brave is now tied to the server by a job object | **Resolved** |
+| 11-15 | Godot always rendered on the UHD 620; `--gpu-index` ignored | NVIDIA driver 582.28 does not register `VulkanDriverName` for the MX130 Reinstalled the device from the driver store (`pnputil /remove-device` + `/scan-devices`), 11-16 | **Fixed** [TEST vulkaninfo, Godot] |
+| 11-15 | Window capture of an MX130-rendered game: 1–17 fps The env-var workaround added the driver without its Optimus present layers | Driver repair (capture now 53–59.5 fps); direct push also works | **Fixed** [TEST] |
+| 11-16 | Push + QSV slower than expected (45–48 fps in an isolated run; one 30–37 fps run) | Intel GPU / 15 W package shared with the game window and the CPU | x264 holds 60; later runs gave QSV 55–60 steady | **Open (watch in headset)** |
+| 11-16 | `hwupload` + `vpp_qsv` GPU colour conversion fails | "Error creating frames_ctx for output pad" | CPU conversion instead | **Open** (later round) |
 | 11-15 19:29 | Port 8443 busy | phone_host still running | Tests on 8453; close phone_host first | Workaround |
 | 11-15 19:29 | No Python had every package | Split installs | `.venv` + system Python for yt-dlp | Workaround |
 | 11-15 19:29 | `UnicodeEncodeError` when printing JSON | Non-UTF-8 legacy console code page | `PYTHONIOENCODING=utf-8` | Workaround |
 
 ### Open questions
 
-- Does setting ffmpeg to Power saving make `ddagrab` work?
-- Which GPU runs Godot?
+- ~~Does setting ffmpeg to Power saving make `ddagrab` work?~~ No [TEST 11-15].
+- ~~Which GPU runs Godot?~~ The MX130 by default since the 11-16 driver repair (the UHD 620 before it) [TEST 11-16].
+- Does the MX130 feel better in the headset than Intel (smoothness, heat)?
 - Laptop temperatures and CPU load in a long session.
 
 ---
@@ -502,6 +514,9 @@ Distortion grid: `http://localhost:8080/?grid=1`.
 | 11-15 19:29 | Laptop | Port 8443 clash; split Python; console encoding | Workarounds |
 | 11-15 20:14 | Both phones | VR video blurry; 360 poor; SBS split; download instead of stream; no click in VR | In progress (v2) |
 | 11-15 20:24 | Controller | Laptop relay confirmed on the phone [USER] | Working |
+| 11-15 | Laptop | MX130 hidden from Vulkan; window capture stalls on MX130 windows | Investigated |
+| 11-16 | Laptop | Direct push built: MX130 render → raw frames → QSV, 55–60 fps to a fake phone | Built; headset test pending |
+| 11-16 21:37 | Laptop | NVIDIA driver repaired (device reinstalled from store): MX130 is Godot's default; capture works at ~59.5 fps | Fixed |
 
 ---
 
@@ -520,4 +535,5 @@ Distortion grid: `http://localhost:8080/?grid=1`.
 11. **Blur is usually the render path, not the source.** A 1080p source looked blurry because of DPR caps, mipmaps and too few pixels per eye. Side-by-side 3D at 1920 wide is only 960 px per eye.
 12. **Set the Windows Wi-Fi profile to Private** (or allow the server through the firewall) before testing phones on the LAN.
 13. **Lock down Wi-Fi endpoints.** Use an access key, an Origin check and a name-constrained local CA, and keep keys git-ignored.
-14. **Measure what is still unmeasured:** glass-to-glass latency (first-pass target <100 ms), device temperatures, Wi-Fi latency and battery drain.
+14. **On Optimus, check that each GPU is visible to each graphics API** (`vulkaninfo --summary`). Here a half-registered driver hid the MX130 from Vulkan only. Repair the driver install instead of using `VK_ADD_DRIVER_FILES`: the env var skips the Optimus present layers, and window capture then stalls.
+15. **Measure what is still unmeasured:** glass-to-glass latency (first-pass target <100 ms), device temperatures, Wi-Fi latency and battery drain.
