@@ -131,7 +131,17 @@ again closes it (B stays Home).
   `vr_browser_test/games.json` (`{"games": [{"name": "My game", "dir": "D:/Builds/my_game_web"}]}`; optional
   `"cover"` image, else `cover.png` or Godot's splash in that folder). Export with **Thread Support off**. The game
   runs inside this page (no second tap screen; the controller plugged into the laptop works in it). In a game:
-  **hold Start** = back Home, tap Start = re-centre. Games streamed from the laptop come next.
+  **hold Start** = back Home, tap Start = re-centre.
+  **Laptop games**: a `games.json` entry with `"exe"` instead of `"dir"`
+  (`{"name": "Hollow Knight", "exe": "D:/Games/Hollow Knight/hollow_knight.exe", "window": "Hollow Knight"}`;
+  `"window"` = a title pattern, for games started through a launcher). A starts it on the laptop (or goes back to
+  it), brings it to the front and shows only its window on the big screen, with all of the laptop's sound. The
+  controller plugged into the laptop plays the game: the phone only listens for **hold Start** (= back to Games;
+  the game keeps running, its tile says so) and tap Start (re-centre). **X** on a running game's tile closes it.
+  Use windowed or borderless full screen (exclusive full screen can't be captured).
+- **Volume**: **LT** quieter, **RT** louder (10 % steps, remembered), in videos, on the big screen, Home, Theater,
+  Gallery and Games (the browser keeps LT / RT for switching windows). It sets the level of the phone's videos,
+  the laptop's sound (browser, desktop, laptop games) and phone games (the level when they start).
 - **Subtitles**: gallery videos use `.srt` / `.vtt` / `.ass` files next to them (`Movie.srt`, `Movie.en.srt`,
   `Movie.English.forced.srt` ...) and the text subtitle tracks inside MKV / MP4 files (picture subtitles such as
   PGS are not supported); YouTube videos get their own subtitles and the automatic captions. The lines show at

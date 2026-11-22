@@ -1038,7 +1038,7 @@ class Desktop:
             self._send(*ev)
 
 
-def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str) -> list[str]:
+def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None) -> list[str]:
     """Windows Graphics Capture of the primary monitor (with the mouse pointer) -> H.264 in FLV on stdout.
     (Not Desktop Duplication: that fails with "Selected output not supported" when ffmpeg runs on the
     NVIDIA GPU of this hybrid laptop while the screen is on the Intel one.)
@@ -1046,7 +1046,7 @@ def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str) -> list[str]:
     qsv = the frames go through the CPU, the Intel GPU encodes; x264 = CPU fallback.
     ws_desktop tries them in that order and moves on when one gives no frames."""
     base = [ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"]
-    src = f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"
+    src = source or f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"   # GM2: a game window
     tail = ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
     if encoder == "qsv_zc":
         import qsv_capture
@@ -1261,6 +1261,7 @@ class VRBrowser:
         self.hist_key: str | None = None              # T2: the library entry of the video playing now
         self.subs_next: list[dict] | None = None      # T3: subtitle tracks of the next "ready" video
         self.phone_ui = "browser"                     # what the phone shows: browser / home / theater / gallery
+        self.desk_game: dict | None = None            # GM2: the laptop game streamed instead of the whole desktop
         self.desk: "Desktop | None" = None             # B3: the laptop's mouse / keyboard while on the desktop
         self.fs_ignore_off = 0.0                      # Tor: our own exitFullscreen (real -> page-filling) until then
         self.resolve_task: asyncio.Task | None = None
@@ -2256,6 +2257,15 @@ class VRBrowser:
                 theater_lib.forget(str(m.get("key") or ""))
                 await client.text({"t": "theater", "changed": True})
             return
+        if t == "games":                                # GM2: laptop games (start / close)
+            if m.get("action") == "play":
+                await self.game_play(str(m.get("id") or ""))
+            elif m.get("action") == "close":
+                import laptop_games
+                if await asyncio.to_thread(laptop_games.close, str(m.get("id") or "")):
+                    await self.toast("Game closed")
+                await client.text({"t": "games", "changed": True})
+            return
         if t == "gallery":
             if m.get("action") == "play":
                 await self.gallery_play(m.get("r"), m.get("p"))
@@ -2270,8 +2280,9 @@ class VRBrowser:
                     client.push_frame(self.last_jpeg)
             return
         if self.mode == "desktop" and t in ("ptr", "click", "scroll", "key", "text"):
-            with contextlib.suppress(Exception):
-                self._desk_input(t, m)
+            if self.desk_game is None:
+                with contextlib.suppress(Exception):
+                    self._desk_input(t, m)
             return
         if t == "ptr":
             x, y = self._xy(m)
@@ -3182,6 +3193,52 @@ class VRBrowser:
         await self._send_ready(mid, "tx", key, path.stem, max(0.0, start), info.get("dur") or None, vdesc, None,
                                det, f"{w}x{h} ({'repacked' if how == 'copy' else 'converted'})")
 
+    def desk_source(self) -> str | None:
+        """GM2: the capture source while a laptop game is on the big screen (only its window)."""
+        g = self.desk_game
+        return f"gfxcapture=hwnd={g['hwnd']}:capture_cursor=0:max_framerate={DESK_FPS}" if g else None
+
+    async def game_play(self, gid: str) -> None:
+        """GM2: start a laptop game (or go back to it) and stream its window like the Desktop planet."""
+        import games
+        import laptop_games
+        g = await asyncio.to_thread(games.get, gid)
+        if g is None or g["kind"] != "laptop":
+            await self.toast("That game is not in the list")
+            return
+        was_running = laptop_games.alive(gid)
+        await self.toast(f"{g['name']}: {'back to it' if was_running else 'starting on the laptop'}…")
+        try:
+            await asyncio.to_thread(laptop_games.start, g)
+        except OSError as e:
+            await self.toast(f"Could not start {g['name']}: {e}"[:160])
+            return
+        hwnd = await asyncio.to_thread(laptop_games.find_window, g, 5 if was_running else 45)
+        if not hwnd:
+            await self.toast(f"{g['name']}: no game window found (windowed or borderless only)")
+            await self.broadcast({"t": "games", "changed": True})
+            return
+        if self.mode != "browse":
+            await self.leave_video(None)
+        await asyncio.to_thread(laptop_games.focus, hwnd)
+        self.desk_game = {"id": gid, "name": g["name"], "hwnd": hwnd}
+        self.mode = "desktop"
+        self.video_msg = {"t": "video", "state": "screen", "title": g["name"], "desktop": True, "game": True}
+        await self.broadcast(self.video_msg)
+        await self.update_cast()
+        self.audio.ensure()
+        log(f"[games] {g['name']} on the big screen (window {hwnd:#x}; the laptop's controller plays it)")
+        asyncio.create_task(self._game_watch(hwnd))
+
+    async def _game_watch(self, hwnd: int) -> None:
+        import laptop_games
+        while self.mode == "desktop" and self.desk_game and self.desk_game["hwnd"] == hwnd:
+            await asyncio.sleep(2)
+            if not laptop_games.window_ok(hwnd) and self.desk_game and self.desk_game["hwnd"] == hwnd:
+                await self.toast(f"{self.desk_game['name']} closed")
+                await self.leave_video(None)
+                return
+
     async def enter_desktop(self) -> None:
         """B3: Home -> Desktop planet: the laptop's screen on the big screen (Brave's picture stops meanwhile)."""
         if self.mode == "desktop":
@@ -3189,6 +3246,7 @@ class VRBrowser:
             return
         if self.mode != "browse":
             await self.leave_video(None)
+        self.desk_game = None
         self.mode = "desktop"
         self.video_msg = {"t": "video", "state": "screen", "title": "Desktop", "desktop": True}
         await self.broadcast(self.video_msg)
@@ -3198,6 +3256,9 @@ class VRBrowser:
 
     async def leave_video(self, at, origin: "Client | None" = None) -> None:
         if self.mode == "desktop":
+            if self.desk_game:
+                log(f"[games] {self.desk_game['name']} off the big screen (it keeps running on the laptop)")
+            self.desk_game = None
             self.mode = "browse"
             self.video_msg = None
             for c in list(self.clients):
@@ -3617,7 +3678,9 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         if not key_ok(request.query_params.get("k")):
             return Response(status_code=403)
         import games
-        return JSONResponse({"items": await asyncio.to_thread(games.listing)}, headers=nostore)
+        import laptop_games
+        live = {gid for gid in list(laptop_games.running) if laptop_games.alive(gid)}
+        return JSONResponse({"items": await asyncio.to_thread(games.listing, live)}, headers=nostore)
 
     @app.get("/games/cover/{gid}")
     async def games_cover(gid: str, request: Request):
@@ -3821,7 +3884,7 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         proc = None
         try:
             for enc in ("qsv_zc", "qsv", "x264"):
-                cmd = await asyncio.to_thread(desktop_ffmpeg_cmd, ff, enc)   # qsv_zc probes the GPU once
+                cmd = await asyncio.to_thread(desktop_ffmpeg_cmd, ff, enc, vb.desk_source())   # qsv_zc probes the GPU once
                 if not cmd:
                     continue
                 q: asyncio.Queue = asyncio.Queue(maxsize=6)

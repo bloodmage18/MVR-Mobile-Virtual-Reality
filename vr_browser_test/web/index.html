@@ -926,9 +926,39 @@ function audioStart() {                            // call inside a tap the firs
   const url = URL.createObjectURL(new Blob([PCM_WORKLET], {type: "application/javascript"}));
   ctx.audioWorklet.addModule(url).then(() => {
     AUDIO.node = new AudioWorkletNode(ctx, "vrb-pcm", {numberOfInputs: 0, outputChannelCount: [2]});
-    AUDIO.node.connect(ctx.destination);
+    AUDIO.gain = ctx.createGain(); AUDIO.gain.gain.value = vol.v;
+    AUDIO.node.connect(AUDIO.gain); AUDIO.gain.connect(ctx.destination);
+    volumeApply();
     audioConnect();
   }).catch((e) => console.warn("laptop sound:", e && e.message));
+}
+const vol = {v: 1, gainV: null, routed: false};
+try { const x = parseFloat(localStorage.getItem("vrb_volume")); if (x >= 0 && x <= 1) vol.v = x; } catch (_) {}
+function volumeHere() {                          // the browser keeps LT / RT for switching windows
+  if (kb.open || (desk.on && desk.game) || game.on) return false;
+  return state.mode !== "browser" || launcher.open || gal.open || games.open || theater.menu;
+}
+function volumeApply() {
+  const v = vol.v;
+  try { video.volume = v; aud.volume = v; } catch (_) {}
+  if (AUDIO.gain) AUDIO.gain.gain.value = v;
+  // iPhone: a video's own volume can't be changed (always full): its sound goes through a gain node instead
+  if (IS_IOS && v < 0.999 && AUDIO.ctx && !vol.routed) {
+    try {
+      vol.gainV = AUDIO.ctx.createGain(); vol.gainV.connect(AUDIO.ctx.destination);
+      AUDIO.ctx.createMediaElementSource(video).connect(vol.gainV);
+      AUDIO.ctx.createMediaElementSource(aud).connect(vol.gainV);
+      vol.routed = true;
+    } catch (e) { console.warn("volume:", e && e.message); }
+  }
+  if (vol.gainV) vol.gainV.gain.value = v;
+}
+function volumeStep(d) {
+  vol.v = clamp(Math.round((vol.v + d * 0.1) * 10) / 10, 0, 1);
+  try { localStorage.setItem("vrb_volume", String(vol.v)); } catch (_) {}
+  volumeApply();
+  hudShow({title: (vol.v === 0 ? "🔇" : vol.v < 0.5 ? "🔉" : "🔊") + " Volume " + Math.round(vol.v * 100) + "%",
+           text: "LT = quieter   RT = louder", pct: vol.v * 100}, 1500);
 }
 function audioConnect() {
   if (!AUDIO.node) return;
@@ -1025,7 +1055,7 @@ function desktopStart() {
     hudShow({title: "Desktop", text: "This phone's browser can't decode the desktop video (no WebCodecs)"}, 5000);
     send({t: "vr", action: "exit"}); return;
   }
-  desk.on = true; desk.frames = 0;
+  desk.on = true; desk.frames = 0; desk.game = false;
   altPlaceholder("Desktop", "Connecting to the laptop's screen…");
   const open = () => {
     if (!desk.on) return;
@@ -1127,6 +1157,10 @@ function onMessage(m) {
       break;
     case "video": onVideoMsg(m); break;
     case "theater": if (theater.menu) theaterLoad(); break;
+    case "games":                                // a laptop game started / failed / closed
+      if (games.open) gamesLoad();
+      else if (games.resume && state.mode === "browser") { games.resume = false; gamesShow(); }
+      break;
     case "gallery":                              // a folder was (un)pinned: the main list changed
       if (gal.r === -1) galLoad(-1, "", true);
       break;
@@ -1257,8 +1291,15 @@ function onVideoMsg(m) {
       if (state.mode === "vr") stopVideo();
       setMode("screen");
       if (kb.open && !kb.inVr) kbClose();
+      if (gal.open) galHide();
+      if (games.open) gamesHide();
       if (m.desktop) {
         desktopStart();
+        desk.game = !!m.game;
+        if (m.game) {
+          hudShow({title: m.title || "Game", text: "The laptop's controller plays it.  Hold Start = back to Games.  LT / RT volume: in Home"}, 6000);
+          break;
+        }
         hudShow({title: "Desktop", text: "Look = mouse, A = click, X = right click, stick = scroll, L3 = keyboard, B = back"}, 6000);
       } else {
         desktopStop();
@@ -1344,6 +1385,7 @@ function startVideo(m) {
            text: projLabel(state.proj) + "  ·  B = back" + (subs.list.length ? "  ·  ↑ = subtitles" : "")}, 4000);
 }
 function startFile(src) {
+  volumeApply();
   pb.mode = "file";
   video.muted = false;
   video.src = src;
@@ -1393,7 +1435,7 @@ function stopVideo() {
   if (meshGL) { meshGL.list.forEach((e) => freeMesh(e.mesh)); meshGL = null; }
 }
 function exitVr() {
-  const fromDesktop = desk.on;
+  const fromDesktop = desk.on, fromGame = desk.on && desk.game;
   if (state.mode === "vr") {
     send({t: "vr", action: "exit", time: videoPos()});
     stopVideo();
@@ -1404,6 +1446,7 @@ function exitVr() {
   hudHide();
   if (theater.resume) { theater.resume = false; theaterOpen(); }   // a library video: back to Now showing
   else if (gal.resume) { gal.resume = false; galShow(); }   // a gallery video: back to the gallery
+  else if (fromGame) { games.resume = false; gamesShow(); }   // a laptop game: back to Games (it keeps running)
   else if (fromDesktop) launcherToggle(true);          // the desktop: back Home
 }
 function failToBrowser(title, text) {            // the v1 error card: back to the browser, keep the position
@@ -1416,11 +1459,13 @@ function failToBrowser(title, text) {            // the v1 error card: back to t
 }
 // a video started from the Theater or the Gallery: while it gets ready the browser page stays hidden
 function appLoading() {
-  return (theater.resume || gal.resume) && state.mode === "browser" && !theater.menu && !gal.open && !launcher.open;
+  return (theater.resume || gal.resume || games.resume) && state.mode === "browser" && !theater.menu && !gal.open
+         && !launcher.open && !games.open;
 }
 function backToApp() {                           // it failed / was cancelled: back to Now showing or the gallery
   if (theater.resume) { theater.resume = false; theaterOpen(); return true; }
   if (gal.resume) { gal.resume = false; galShow(); return true; }
+  if (games.resume) { games.resume = false; gamesShow(); return true; }
   return false;
 }
 video.addEventListener("loadedmetadata", () => {
@@ -1531,6 +1576,7 @@ function rangeAt(sb, t) {
   return null;
 }
 function startMse(m) {
+  volumeApply();
   let ms;
   try { ms = new MSC(); } catch (e) { switchToSplit("MediaSource: " + e.message); return; }
   const managed = !!window.ManagedMediaSource && MSC === window.ManagedMediaSource;
@@ -1590,6 +1636,7 @@ async function mseOpen(S) {
 // MP4 (H.264 + AAC) from any point in the video; the phone feeds it to MediaSource. A jump outside what is loaded
 // restarts the stream there; ~1 minute is kept ahead, old parts are dropped (long films on small phones).
 function startTx(m) {
+  volumeApply();
   if (!MSC) { failToBrowser("This phone can't play converted video", "no MediaSource"); return; }
   let ms;
   try { ms = new MSC(); } catch (e) { failToBrowser("This phone can't play converted video", e.message); return; }
@@ -1868,6 +1915,7 @@ function mseMaybeEnd(S) {
 
 // --- A7: split mode (muted <video> + <audio>, the audio is the clock) ---
 function startSplit(m) {
+  volumeApply();
   pb.mode = "split";
   const S = {timer: 0, seeks: [], lastSeek: 0, failSent: false, held: false};
   pb.split = S;
@@ -3024,6 +3072,8 @@ function scrAdjButton(b) {                       // true = handled
   return b !== 6 && b !== 4;                     // Start (recentre) and View (lens) still work
 }
 function onButton(b) {
+  if (state.mode === "screen" && desk.on && desk.game && b !== 6) return;
+  if ((b === 15 || b === 16) && volumeHere()) { volumeStep(b === 16 ? 1 : -1); return; }
   if (!lensPanel.hidden) {                       // lens tuning with the headset on; A, B or View closes it
     if (b === 14) { setLens({doffset: 0.005}); return; }
     if (b === 13) { setLens({doffset: -0.005}); return; }
@@ -3097,7 +3147,14 @@ function onButton(b) {
 }
 let startHold = null;
 function onButtonHeld(b, held, now) {
-  if (b === 6 && startHold && !startHold.done && held >= 800) { startHold.done = true; launcherToggle(!launcher.open); return; }
+  if (b === 6 && startHold && !startHold.done && held >= 800) {
+    startHold.done = true;
+    if (desk.on && desk.game) exitVr(); else launcherToggle(!launcher.open);
+    return;
+  }
+  if ((b === 15 || b === 16) && volumeHere() && held >= 400 && now - (holdRepeat[b] || 0) >= 160) {
+    holdRepeat[b] = now; volumeStep(b === 16 ? 1 : -1); return;
+  }
   if (b === 8 && r3 && !r3.done && state.mode === "browser") {
     if (held >= 300 && !r3.warned) { r3.warned = true; hudShow({title: "Hold to close the window…", text: ""}, 900); }
     if (held >= 800) { r3.done = true; closeWindow(); }
@@ -3129,7 +3186,10 @@ function onButtonUp(b, held) {
   if (b === 6 && game.ignoreStart) { game.ignoreStart = false; return; }
   if (b === 6) {                                 // released before the hold fired (a slow frame): decide by time
     const s = startHold; startHold = null;
-    if (s && !s.done) { if (held >= 800) launcherToggle(!launcher.open); else recenter(); }
+    if (s && !s.done) {
+      if (held >= 800) { if (desk.on && desk.game) exitVr(); else launcherToggle(!launcher.open); }
+      else recenter();
+    }
   }
   if (b === 8) {
     const r = r3; r3 = null;
@@ -3580,7 +3640,8 @@ function launchApp(app) {
 // A game runs in a full-screen frame on top of this page: the start tap here already unlocked full screen,
 // motion sensors and sound, so the game needs no tap screen of its own. Hold Start (1 s) = back Home.
 const GAME_COLS = 3, GAME_ROWS = 2, GAME_N = GAME_COLS * GAME_ROWS;
-const games = {open: false, a: 0, yaw: 0, items: [], hi: 0, hiSrc: "", busy: false, page: 0, covers: new Map(), ui: null};
+const games = {open: false, a: 0, yaw: 0, items: [], hi: 0, hiSrc: "", busy: false, page: 0, covers: new Map(), ui: null,
+               resume: false};
 const game = {on: false, frame: null, item: null, startAt: 0, startDone: false};
 function gamesShow() {
   if (state.mode === "vr" || state.mode === "screen") exitVr();
@@ -3588,7 +3649,7 @@ function gamesShow() {
   if (kb.open) kbClose();
   games.open = true; games.yaw = headYawOf(currentRotation());
   gamesLoad();
-  hudShow({title: "Games", text: "Look at a game or use the d-pad.  A = play   B = Home   (in a game: hold Start = Home)"}, 4000);
+  hudShow({title: "Games", text: "A = play   X = close a running laptop game   B = Home   (in a game: hold Start)"}, 4000);
 }
 function gamesHide() { games.open = false; }
 function gamesLoad() {
@@ -3613,7 +3674,7 @@ function gamesDraw() {
   const U = games.ui || (games.ui = uiCanvas(1280, 800)), g = U.g;
   games.page = Math.floor(Math.max(0, games.hi) / GAME_N);
   const shown = games.items.slice(games.page * GAME_N, games.page * GAME_N + GAME_N), covers = shown.map(gamesCover);
-  const key = [shown.map((e) => e.id).join(), games.hi, games.busy, covers.map((c) => c ? 1 : 0).join("")].join("|");
+  const key = [shown.map((e) => e.id + e.running).join(), games.hi, games.busy, covers.map((c) => c ? 1 : 0).join("")].join("|");
   if (U.key === key) return;
   U.key = key;
   g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 1280, 800);
@@ -3622,7 +3683,7 @@ function gamesDraw() {
   g.fillText("Games", 40, 60);
   g.textAlign = "right"; g.fillStyle = "#8a96ad"; g.font = `500 26px ${FONT}`;
   const pages = Math.ceil(games.items.length / GAME_N);
-  g.fillText((pages > 1 ? `page ${games.page + 1} / ${pages}    ` : "") + "A = play   B = Home   in a game: hold Start = Home", 1240, 62);
+  g.fillText((pages > 1 ? `page ${games.page + 1} / ${pages}    ` : "") + "A = play   B = Home   in a game: hold Start = leave", 1240, 62);
   if (!games.items.length) {
     g.textAlign = "center"; g.fillStyle = "#8a96ad"; g.font = `500 36px ${FONT}`;
     g.fillText(games.busy ? "Loading…" : "No games yet", 640, 380);
@@ -3648,7 +3709,9 @@ function gamesDraw() {
     g.textAlign = "left"; g.fillStyle = on ? "#fff" : "#d5dceb"; g.font = `600 30px ${FONT}`;
     g.fillText(fitText(g, e.name, iw), ix, iy + ih + 32);
     g.fillStyle = "#8a96ad"; g.font = `400 22px ${FONT}`;
-    g.fillText(e.kind === "phone" ? "Runs on this phone" : "Streamed from the laptop", ix, iy + ih + 66);
+    g.fillStyle = e.running ? "#3fb950" : "#8a96ad";
+    g.fillText(e.kind === "phone" ? "Runs on this phone" : e.running ? "Running on the laptop  ·  X = close" : "Plays on the laptop",
+               ix, iy + ih + 66);
   });
   uploadTex(U.T, U.c, 1280, 800);
 }
@@ -3673,16 +3736,24 @@ function gamesButton(b) {
     games.hi = clamp(games.hi + (b === 10 ? GAME_N : -GAME_N), 0, Math.max(0, n - 1));
   } else if (b === 0) {
     if (games.items[games.hi]) gameStart(games.items[games.hi]);
+  } else if (b === 2) {                          // X: close a laptop game that is running
+    const it = games.items[games.hi];
+    if (it && it.kind === "laptop" && it.running) { send({t: "games", action: "close", id: it.id}); hudShow({title: it.name, text: "Closing…"}, 2000); }
   } else if (b === 1) { gamesHide(); launcherToggle(true); }
 }
 function gameStart(it) {
-  if (it.kind !== "phone") { hudShow({title: it.name, text: "Laptop games come next (GM2)"}, 2500); return; }
+  if (it.kind === "laptop") {                    // GM2: runs on the laptop, its window comes to the big screen
+    gamesHide(); games.resume = true;
+    send({t: "games", action: "play", id: it.id});
+    hudShow({title: it.name, text: it.running ? "Back to the game…" : "Starting on the laptop…"}, 45000);
+    return;
+  }
   gamesHide();
   hudHide();
   const f = document.createElement("iframe");
   f.allow = "autoplay; fullscreen; accelerometer; gyroscope; magnetometer; gamepad; screen-wake-lock";
   f.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;border:0;z-index:20;background:#000";
-  f.src = `/play/${encodeURIComponent(it.id)}/index.html?embed=1&k=${encodeURIComponent(KEY)}`;
+  f.src = `/play/${encodeURIComponent(it.id)}/index.html?embed=1&vol=${vol.v}&k=${encodeURIComponent(KEY)}`;
   document.body.appendChild(f);
   game.on = true; game.frame = f; game.item = it; game.startAt = 0; game.startDone = false;
   canvas.style.visibility = "hidden";            // this page stops drawing while the game runs

@@ -40,6 +40,22 @@
     });
   }
 
+  // ── Volume from the VR browser page (?vol=0..1): everything the game sends to the speakers goes through
+  //    one gain node per audio context
+  const VOL = parseFloat(PARAMS.get("vol"));
+  if (PARAMS.has("embed") && VOL >= 0 && VOL < 0.999 && window.AudioNode) {
+    const connect = AudioNode.prototype.connect, gains = new WeakMap();
+    AudioNode.prototype.connect = function (dest, ...rest) {
+      if (window.AudioDestinationNode && dest instanceof AudioDestinationNode) {
+        let g = gains.get(dest);
+        if (!g) { g = dest.context.createGain(); g.gain.value = VOL; connect.call(g, dest); gains.set(dest, g); }
+        connect.call(this, g, ...rest);
+        return dest;
+      }
+      return connect.call(this, dest, ...rest);
+    };
+  }
+
   // ── Head pose output ──────────────────────────────────────────────────────
   let seq = 0, recenterSeq = 0;
   window.hmdSource = "none";
