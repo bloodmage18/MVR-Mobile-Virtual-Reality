@@ -3611,6 +3611,64 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             return Response(status_code=404)
         return Response(out.read_bytes(), media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
 
+    @app.get("/games/list")
+    async def games_list(request: Request):
+        """GM1: the Games planet's list (phone-run games: Godot web exports ...)."""
+        if not key_ok(request.query_params.get("k")):
+            return Response(status_code=403)
+        import games
+        return JSONResponse({"items": await asyncio.to_thread(games.listing)}, headers=nostore)
+
+    @app.get("/games/cover/{gid}")
+    async def games_cover(gid: str, request: Request):
+        if not key_ok(request.query_params.get("k")):
+            return Response(status_code=403)
+        import games
+        g = await asyncio.to_thread(games.get, gid)
+        c = games.cover(g) if g else None
+        if c is None:
+            return Response(status_code=404)
+        import mimetypes
+        return Response(c.read_bytes(), media_type=mimetypes.guess_type(c.name)[0] or "image/png",
+                        headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.get("/play/{gid}/{rel:path}")
+    async def games_file(gid: str, rel: str):
+        """A game's own files (the page, .js, .wasm, .pck ...). No key: the game's loader asks for its files by
+        plain relative addresses; these are only the game builds listed in games.json (and the school game)."""
+        import games
+        from fastapi.responses import FileResponse
+        g = await asyncio.to_thread(games.get, gid)
+        f = games.file_of(g, rel) if g else None
+        if f is None:
+            return Response(status_code=404)
+        ext = f.suffix.lower()
+        ctype = {".wasm": "application/wasm", ".pck": "application/octet-stream", ".js": "text/javascript",
+                 ".html": "text/html; charset=utf-8", ".json": "application/json"}.get(ext)
+        return FileResponse(f, media_type=ctype, headers={"Cache-Control": "no-cache"})
+
+    @app.websocket("/ws/pad")
+    async def ws_pad(ws: WebSocket):
+        """GM1: the laptop's controller -> a game running on the phone (window.hmdPadStr, see pad_relay.py)."""
+        import pad_relay
+        origin = ws.headers.get("origin")
+        host = ws.headers.get("host", "")
+        if not key_ok(ws.query_params.get("k")) or (origin and origin != f"https://{host}"):
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        seen, last = -1, 0.0
+        try:
+            while True:
+                ver, msg = pad_relay.relay.snapshot()
+                now = time.monotonic()
+                if ver != seen or now - last > 0.5:
+                    await ws.send_text(msg)
+                    seen, last = ver, now
+                await asyncio.sleep(1 / 120)
+        except Exception:
+            pass
+
     @app.get("/theater/list")
     async def theater_list(request: Request):
         if not key_ok(request.query_params.get("k")):

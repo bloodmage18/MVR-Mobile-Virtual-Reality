@@ -960,7 +960,9 @@ setInterval(() => {
 // B3/B7: real canvas numbers for the server log
 let helloTimer = null, curDpr = 1;
 let uiSent = "";                                 // what the phone shows, as last told to the laptop ("ui")
-function uiWhere() { return launcher.open ? "home" : theater.menu ? "theater" : gal.open ? "gallery" : "browser"; }
+function uiWhere() {
+  return game.on ? "game" : launcher.open ? "home" : theater.menu ? "theater" : gal.open ? "gallery" : games.open ? "games" : "browser";
+}
 function sendHello() {
   uiSent = "";
   const ew = state.stereo ? Math.floor(canvas.width / 2) : canvas.width, eh = canvas.height;
@@ -2846,6 +2848,12 @@ function updatePointer(R) {
   state.ptrTarget = null; state.ptrHit = null; state.chromeHit = null;
   bar.onBar = false;
   let barBtn = -1, barU = 0;
+  if (games.open && !launcher.open) {            // the games grid takes the gaze
+    const h = gamesGaze(o, dir);
+    if (h) { state.ptrTarget = "games"; state.ptrHit = {p: h.p, t: h.t}; }
+    state.ptr = null;
+    return;
+  }
   if (gal.open && !launcher.open) {              // the gallery grid takes the gaze
     const h = galGaze(o, dir);
     if (h) { state.ptrTarget = "gallery"; state.ptrHit = {p: h.p, t: h.t}; }
@@ -3033,13 +3041,14 @@ function onButton(b) {
     return;
   }
   if (gal.open && b !== 6 && b !== 4) { galButton(b); return; }
+  if (games.open && !launcher.open && b !== 6 && b !== 4) { gamesButton(b); return; }
   if (theater.menu && b === 8) { scrAdjToggle(!scrAdj); return; }
   if (theater.menu && !scrAdj && b !== 6 && b !== 4) { theaterButton(b); return; }
   if (scrAdj && scrAdjButton(b)) return;
   if (b === 7) { kbToggle(); return; }           // L3: keyboard on / off, in every mode
   if (kb.open && kbButton(b)) return;
   if (b === 8 && fullScreenView()) { scrAdjToggle(true); return; }   // R3: move / resize the big screen
-  if (b === 6) { startHold = {done: false}; return; }   // tap = recentre (on release), hold = home (planets)
+  if (b === 6) { if (game.ignoreStart) return; startHold = {done: false}; return; }   // tap = recentre (on release), hold = home (planets)
   if (subs.card && state.mode === "vr" && b !== 6 && b !== 4) { subsButton(b); return; }
   if (state.mode === "vr") {
     switch (b) {
@@ -3117,6 +3126,7 @@ function onButtonHeld(b, held, now) {
   }
 }
 function onButtonUp(b, held) {
+  if (b === 6 && game.ignoreStart) { game.ignoreStart = false; return; }
   if (b === 6) {                                 // released before the hold fired (a slow frame): decide by time
     const s = startHold; startHold = null;
     if (s && !s.done) { if (held >= 800) launcherToggle(!launcher.open); else recenter(); }
@@ -3505,6 +3515,7 @@ function launcherToggle(on) {
   if (on) {
     launcher.yaw = headYawOf(currentRotation());
     if (gal.open) galHide();
+    if (games.open) gamesHide();
     theater.menu = false; theater.active = false; theater.resume = false;
     if (gal.viewing) { gal.viewing = null; setMode("browser"); send({t: "gallery", action: "recast"}); }
     launcher.hi = -1; launcher.hiSrc = "";
@@ -3556,6 +3567,7 @@ function launchApp(app) {
   if (app.id === "browser") { if (state.mode !== "browser") exitVr(); return; }
   if (app.id === "tor") { if (state.mode !== "browser") exitVr(); newTorWindow(); return; }
   if (app.id === "theater") { theaterOpen(); return; }
+  if (app.id === "games") { gamesShow(); return; }
   if (app.id === "gallery") { if (state.mode === "vr") exitVr(); else if (state.mode === "screen") exitVr(); galShow(); return; }
   if (app.id === "desktop") {
     if (state.mode === "vr") exitVr();
@@ -3563,6 +3575,140 @@ function launchApp(app) {
   }
   hudShow({title: app.name, text: "Coming soon"}, 2500);
 }
+
+// ── Games planet (GM1): games the phone runs itself (Godot web exports ...), listed by the laptop (games.py).
+// A game runs in a full-screen frame on top of this page: the start tap here already unlocked full screen,
+// motion sensors and sound, so the game needs no tap screen of its own. Hold Start (1 s) = back Home.
+const GAME_COLS = 3, GAME_ROWS = 2, GAME_N = GAME_COLS * GAME_ROWS;
+const games = {open: false, a: 0, yaw: 0, items: [], hi: 0, hiSrc: "", busy: false, page: 0, covers: new Map(), ui: null};
+const game = {on: false, frame: null, item: null, startAt: 0, startDone: false};
+function gamesShow() {
+  if (state.mode === "vr" || state.mode === "screen") exitVr();
+  if (gal.open) galHide();
+  if (kb.open) kbClose();
+  games.open = true; games.yaw = headYawOf(currentRotation());
+  gamesLoad();
+  hudShow({title: "Games", text: "Look at a game or use the d-pad.  A = play   B = Home   (in a game: hold Start = Home)"}, 4000);
+}
+function gamesHide() { games.open = false; }
+function gamesLoad() {
+  games.busy = true;
+  fetch(`/games/list?k=${encodeURIComponent(KEY)}`).then((r) => r.json()).then((d) => {
+    games.items = d.items || [];
+    games.hi = clamp(games.hi, 0, Math.max(0, games.items.length - 1));
+  }).catch(() => {}).then(() => { games.busy = false; if (games.ui) games.ui.key = ""; });
+}
+function gamesCover(it) {
+  if (!it.cover) return null;
+  let c = games.covers.get(it.id);
+  if (!c) {
+    c = {img: new Image(), ok: false};
+    c.img.onload = () => { c.ok = true; if (games.ui) games.ui.key = ""; };
+    c.img.src = `/games/cover/${encodeURIComponent(it.id)}?k=${encodeURIComponent(KEY)}`;
+    games.covers.set(it.id, c);
+  }
+  return c.ok ? c.img : null;
+}
+function gamesDraw() {
+  const U = games.ui || (games.ui = uiCanvas(1280, 800)), g = U.g;
+  games.page = Math.floor(Math.max(0, games.hi) / GAME_N);
+  const shown = games.items.slice(games.page * GAME_N, games.page * GAME_N + GAME_N), covers = shown.map(gamesCover);
+  const key = [shown.map((e) => e.id).join(), games.hi, games.busy, covers.map((c) => c ? 1 : 0).join("")].join("|");
+  if (U.key === key) return;
+  U.key = key;
+  g.fillStyle = "#0b0e16"; g.fillRect(0, 0, 1280, 800);
+  g.strokeStyle = "#2b3b5c"; g.lineWidth = 6; g.strokeRect(3, 3, 1274, 794);
+  g.textBaseline = "middle"; g.textAlign = "left"; g.fillStyle = "#f2f5fa"; g.font = `700 52px ${FONT}`;
+  g.fillText("Games", 40, 60);
+  g.textAlign = "right"; g.fillStyle = "#8a96ad"; g.font = `500 26px ${FONT}`;
+  const pages = Math.ceil(games.items.length / GAME_N);
+  g.fillText((pages > 1 ? `page ${games.page + 1} / ${pages}    ` : "") + "A = play   B = Home   in a game: hold Start = Home", 1240, 62);
+  if (!games.items.length) {
+    g.textAlign = "center"; g.fillStyle = "#8a96ad"; g.font = `500 36px ${FONT}`;
+    g.fillText(games.busy ? "Loading…" : "No games yet", 640, 380);
+    if (!games.busy) { g.font = `400 26px ${FONT}`;
+      g.fillText("Export a Godot game for the Web (no threads) and add its folder to vr_browser_test/games.json", 640, 430); }
+  }
+  const tw = 1280 / GAME_COLS, th = 330;
+  shown.forEach((e, k) => {
+    const i = games.page * GAME_N + k, x = (k % GAME_COLS) * tw, y = 112 + Math.floor(k / GAME_COLS) * (th + 10), on = games.hi === i;
+    const ix = x + 18, iy = y + 12, iw = tw - 36, ih = Math.round(iw * 9 / 16);
+    g.fillStyle = on ? "#1d2a44" : "#111723"; rr(g, x + 8, y, tw - 16, th, 16); g.fill();
+    if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 6; g.stroke(); }
+    g.save(); rr(g, ix, iy, iw, ih, 10); g.clip();
+    const img = covers[k];
+    if (img) {
+      const s = Math.max(iw / img.naturalWidth, ih / img.naturalHeight), sw = iw / s, sh = ih / s;
+      g.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, ix, iy, iw, ih);
+    } else {
+      g.fillStyle = "#1a2233"; g.fillRect(ix, iy, iw, ih);
+      g.fillStyle = "#e0a81c"; g.font = `700 90px ${FONT}`; g.textAlign = "center"; g.fillText("🎮", ix + iw / 2, iy + ih / 2);
+    }
+    g.restore();
+    g.textAlign = "left"; g.fillStyle = on ? "#fff" : "#d5dceb"; g.font = `600 30px ${FONT}`;
+    g.fillText(fitText(g, e.name, iw), ix, iy + ih + 32);
+    g.fillStyle = "#8a96ad"; g.font = `400 22px ${FONT}`;
+    g.fillText(e.kind === "phone" ? "Runs on this phone" : "Streamed from the laptop", ix, iy + ih + 66);
+  });
+  uploadTex(U.T, U.c, 1280, 800);
+}
+function gamesQuad() { return quadAt(games.yaw, -6 * deg, 2.1, 2.4, 1.5); }
+function gamesGaze(o, dir) {
+  const h = hitQuad(gamesQuad(), o, dir);
+  if (!h) return null;
+  const py = h.v * 800;
+  if (py > 112) {
+    const k = Math.floor((py - 112) / 340) * GAME_COLS + Math.min(GAME_COLS - 1, Math.floor(h.u * GAME_COLS));
+    const i = games.page * GAME_N + k;
+    if (k >= 0 && k < GAME_N && i < games.items.length) { games.hi = i; games.hiSrc = "gaze"; }
+  }
+  return h;
+}
+function gamesButton(b) {
+  const n = games.items.length;
+  if (b >= 11 && b <= 14 && n) {
+    const d = b === 13 ? -1 : b === 14 ? 1 : b === 11 ? -GAME_COLS : GAME_COLS;
+    games.hi = clamp(games.hi + d, 0, n - 1); games.hiSrc = "pad";
+  } else if (b === 9 || b === 10) {
+    games.hi = clamp(games.hi + (b === 10 ? GAME_N : -GAME_N), 0, Math.max(0, n - 1));
+  } else if (b === 0) {
+    if (games.items[games.hi]) gameStart(games.items[games.hi]);
+  } else if (b === 1) { gamesHide(); launcherToggle(true); }
+}
+function gameStart(it) {
+  if (it.kind !== "phone") { hudShow({title: it.name, text: "Laptop games come next (GM2)"}, 2500); return; }
+  gamesHide();
+  hudHide();
+  const f = document.createElement("iframe");
+  f.allow = "autoplay; fullscreen; accelerometer; gyroscope; magnetometer; gamepad; screen-wake-lock";
+  f.style.cssText = "position:fixed;top:0;left:0;width:100vw;height:100vh;border:0;z-index:20;background:#000";
+  f.src = `/play/${encodeURIComponent(it.id)}/index.html?embed=1&k=${encodeURIComponent(KEY)}`;
+  document.body.appendChild(f);
+  game.on = true; game.frame = f; game.item = it; game.startAt = 0; game.startDone = false;
+  canvas.style.visibility = "hidden";            // this page stops drawing while the game runs
+  send({t: "ui", where: "game"}); uiSent = "game";
+  try { f.focus(); } catch (_) {}
+}
+function gameExit() {
+  if (!game.on) return;
+  const f = game.frame;
+  game.on = false; game.frame = null;
+  try { f.src = "about:blank"; } catch (_) {}
+  setTimeout(() => { try { f.remove(); } catch (_) {} }, 50);
+  canvas.style.visibility = "";
+  game.ignoreStart = true;
+  lastT = performance.now();
+  launcherToggle(true);
+}
+function gameTick() {                            // while a game runs: only "hold Start" (laptop or phone controller)
+  const p = readPads(), down = (p.bits & (1 << 6)) !== 0, now = performance.now();
+  if (down && !game.startAt) game.startAt = now;
+  if (down && !game.startDone && now - game.startAt >= 800) { game.startDone = true; gameExit(); }
+  if (!down) { game.startAt = 0; game.startDone = false; }
+}
+addEventListener("message", (e) => {
+  if (e.origin === location.origin && e.data && e.data.t === "vrb-game-exit") gameExit();
+});
 
 // ── Gallery (Home: Gallery planet): the laptop's picture / video folders as a grid of thumbnails in front of
 // you. Pictures open on the big screen (◀ ▶ = previous / next), videos play in the video player.
@@ -4306,6 +4452,7 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
   if (vr && subs.card) drawUiQuad(subsCardUi.T, subsCardQuad(), 1);
   // gallery grid / Home (planets, tree, orbit) — under the HUD card
   if (gal.a > 0 && gal.ui) drawUiQuad(gal.ui.T, galQuad(), gal.a);
+  if (games.a > 0 && games.ui) drawUiQuad(games.ui.T, gamesQuad(), games.a);
   if (launcher.a > 0 && homeTheme === "tree") drawUiQuad(treeUi.T, treeQuad(), launcher.a * 0.95);
   if (launcher.a > 0 && homeTheme === "orbit") {  // the orbit: small rings along the circle the apps travel on
     gl.uniform1i(U.uMode, 2); gl.uniform1i(U.uProj, 0); gl.uniform1i(U.uGeo, 0);
@@ -4346,6 +4493,7 @@ const FPS_CAP = parseFloat(PARAMS.get("fpscap") || "0") || 0;
 function frame(t) {
   requestAnimationFrame(frame);
   if (FPS_CAP && t - lastT < 1000 / FPS_CAP - 2) return;
+  if (game.on) { lastT = t; gameTick(); return; }   // a game runs on top: nothing to draw here
   if (lastT && perf.ivs.length < 2000) {
     const iv = t - lastT; perf.ivs.push(iv);
     if (iv > 1.5 * 1000 / (perf.hz || 60)) perf.long++;     // a frame the screen had to show twice (or more)
@@ -4360,7 +4508,7 @@ function frame(t) {
   state.videoA = approach(state.videoA, showVideo ? 1 : 0, dt, 0.25);
   // a Theater / Gallery video (or one in the theater room) waiting for its first picture: no browser page meanwhile
   const vrWait = state.mode === "vr" && (theater.resume || gal.resume || theaterWanted());
-  state.panelA = approach(state.panelA, showVideo || vrWait || launcher.open || gal.open || theater.menu || appLoading() ? 0 : 1, dt, 0.2);   // home: the browser fades away
+  state.panelA = approach(state.panelA, showVideo || vrWait || launcher.open || gal.open || games.open || theater.menu || appLoading() ? 0 : 1, dt, 0.2);   // home: the browser fades away
   state.cinemaT = approach(state.cinemaT, state.mode === "screen" ? 1 : 0, dt, 0.3);
   if (state.panelA > 0.995) state.panelA = 1; if (state.panelA < 0.003) state.panelA = 0;
   if (state.videoA > 0.995) state.videoA = 1; if (state.videoA < 0.003) state.videoA = 0;
@@ -4369,6 +4517,8 @@ function frame(t) {
   bar.a = approach(bar.a, barVisible() ? 1 : 0, dt, 0.05);
   launcher.a = approach(launcher.a, launcher.open ? 1 : 0, dt, 0.08);
   gal.a = approach(gal.a, gal.open ? 1 : 0, dt, 0.08);
+  games.a = approach(games.a, games.open ? 1 : 0, dt, 0.08);
+  if (games.a < 0.003) games.a = 0;
   if (state.mode === "vr" && pb.vid && now - (theater.vposAt || 0) > 10000 && !String(pb.srcKey || "").startsWith("blob:")) {
     theater.vposAt = now;
     const d = mediaDuration();
@@ -4398,6 +4548,7 @@ function frame(t) {
   if (launcher.a > 0) for (let i = 0; i < APPS.length; i++) planetDraw(i);
   if (launcher.a > 0 && homeTheme === "tree") treeDraw();
   if (gal.a > 0) galDraw();
+  if (games.a > 0) gamesDraw();
   if (state.mode === "vr" && bar.a > 0.002) barDraw(now);
   if (state.mode === "vr") subsTick(dt, R);
   if (subs.card) subsCardDraw();

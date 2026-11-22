@@ -200,6 +200,9 @@
   }
   if (PARAMS.has("autostart")) {        // test hook: no tap screen, no sensors
     window.hmdSource = "autostart test";
+  } else if (PARAMS.has("embed")) {     // inside the VR browser page (Games planet): its tap already unlocked
+    begun = true;                       // full screen, motion sensors and sound, so no tap screen here
+    startSensors();
   } else if (document.body) makeOverlay(); else addEventListener("DOMContentLoaded", makeOverlay);
 
   // ── Laptop controller relay: the controller stays paired to the laptop; the server
@@ -208,7 +211,8 @@
   let padFails = 0;
   function connectPad() {
     let ws;
-    try { ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/pad`); }
+    const key = PARAMS.get("k") ? "?k=" + encodeURIComponent(PARAMS.get("k")) : "";
+    try { ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/pad${key}`); }
     catch (_) { setTimeout(connectPad, 3000); return; }
     let lastMsg = performance.now();
     const watchdog = setInterval(() => {      // half-open socket (Wi-Fi lost): release the pad
@@ -223,6 +227,21 @@
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && begun) { try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (_) {} }
   });
+
+  // Inside the VR browser page: hold Start (1 s) = back to its Home, tap Start = recenter
+  if (PARAMS.has("embed") && window.parent !== window) {
+    let since = 0, sent = false;
+    setInterval(() => {
+      let down = false;
+      const p = String(window.hmdPadStr || "").split(",");
+      if (p[0] === "pad" && p.length > 1) down = ((parseInt(p[1], 10) || 0) & (1 << 6)) !== 0;
+      try { for (const g of navigator.getGamepads ? navigator.getGamepads() : []) if (g && g.connected && g.buttons[9] && g.buttons[9].pressed) down = true; } catch (_) {}
+      const now = performance.now();
+      if (down && !since) since = now;
+      if (down && !sent && now - since >= 800) { sent = true; window.parent.postMessage({t: "vrb-game-exit"}, location.origin); }
+      if (!down && since) { if (!sent && now - since < 800) recenterSeq++; since = 0; sent = false; }
+    }, 40);
+  }
 
   // Double-tap anywhere = recenter
   let lastTap = 0;

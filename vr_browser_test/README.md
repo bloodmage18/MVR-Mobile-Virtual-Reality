@@ -89,8 +89,8 @@ Brave's own **"New private window with Tor"** (the same as Alt+Shift+N in Brave)
 
 The planets are the first thing you see after the start tap (`?start=browser` in the address skips that).
 Hold **Start** for about a second: the browser fades away and you float in space with your apps as planets
-in front of you (two rows of three). Look at one (or move with the d-pad) and press **A**; **B** or holding
-Start again closes it.
+in front of you (two rows of three). Look at one (or move with the d-pad) and press **A**; holding Start
+again closes it (B stays Home).
 
 **Themes** (press **Y** while the planets are open; your choice is remembered):
 - **Arc**: two rows of three in front of you.
@@ -126,6 +126,12 @@ Start again closes it.
   with HEVC (x265), 10-bit picture or AC3 / E-AC3 / DTS sound are streamed by the laptop as MP4 the phone can
   play: an H.264 picture is only repacked (very light), anything else is converted to H.264 by the laptop's
   Intel GPU while it plays (a few seconds to start). Jumping anywhere works (the stream restarts there).
+- **Games**: games the phone runs itself, in a grid (A = play, B = Home). The school game (built with
+  `phone_host\build_game.bat`) is listed when it exists; add your own Godot web exports to
+  `vr_browser_test/games.json` (`{"games": [{"name": "My game", "dir": "D:/Builds/my_game_web"}]}`; optional
+  `"cover"` image, else `cover.png` or Godot's splash in that folder). Export with **Thread Support off**. The game
+  runs inside this page (no second tap screen; the controller plugged into the laptop works in it). In a game:
+  **hold Start** = back Home, tap Start = re-centre. Games streamed from the laptop come next.
 - **Subtitles**: gallery videos use `.srt` / `.vtt` / `.ass` files next to them (`Movie.srt`, `Movie.en.srt`,
   `Movie.English.forced.srt` ...) and the text subtitle tracks inside MKV / MP4 files (picture subtitles such as
   PGS are not supported); YouTube videos get their own subtitles and the automatic captions. The lines show at
