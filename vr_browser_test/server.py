@@ -575,7 +575,9 @@ PSEUDO_FS_FN = r"""function (on) {
       '[data-vrb-pfa]{z-index:2147483647!important;transform:none!important;filter:none!important;' +
       'contain:none!important;will-change:auto!important}' +
       '[data-vrb-pfv]{width:100%!important;height:100%!important;max-width:none!important;' +
-      'max-height:none!important;object-fit:contain!important}';
+      'max-height:none!important;object-fit:contain!important}' +
+      'html,body{overflow:hidden!important;scrollbar-width:none!important}' +
+      'html::-webkit-scrollbar,body::-webkit-scrollbar{display:none!important}';
     (document.head || document.documentElement).appendChild(st);
   }
   // A <video>: fill the page with its player (the wrapper the same size as the video, which holds the site's
@@ -871,6 +873,7 @@ class Tab:
         self.tor = False                 # Brave's "Private window with Tor" (its own browser context)
         self.tor_state = ""              # tor: "connecting" until a page loaded through Tor, then "ready"
         self.frozen = False              # Page.setWebLifecycleState frozen while in the background
+        self.fit_w = 0                   # page wider than the page area: its CSS width (zoomed out to fit), else 0
         self.freeze_task: asyncio.Task | None = None
 
 
@@ -1270,6 +1273,7 @@ class VRBrowser:
         self.resolve_title = ""
         self.suppress_until = 0.0
         self.last_click = 0.0                         # last phone click / key / text (monotonic)
+        self.click_url = ""                           # the page that click was on
         self.adopted: set[str] = set()                # popup targets already handled
         self.issued_vids: set[str] = set()            # "vid" keys sent in "ready" (G2 proj check)
         self.cur_play: dict | None = None             # what the current "ready" was built from (vfail rung)
@@ -1422,11 +1426,42 @@ class VRBrowser:
             return "<Tor window>"
         return str(url)[:n]
 
-    async def _metrics(self, s: str) -> None:
-        """The page area the phone sees: W x H screencast pixels (W/zoom x H/zoom CSS pixels)."""
+    def _css_size(self, tab: "Tab | None") -> tuple[float, float]:
+        """The page area in CSS pixels: W/zoom x H/zoom, or wider when the page needs it (fit_w)."""
         z = max(0.5, min(3.0, self.zoom))
+        cw = tab.fit_w if tab is not None and tab.fit_w else W / z
+        return cw, cw * H / W
+
+    async def _metrics(self, s: str) -> None:
+        """The page area the phone sees: W x H screencast pixels (W/zoom x H/zoom CSS pixels, or a page that is
+        wider than that, zoomed out to fit its width)."""
+        cw, ch = self._css_size(self.sess_tab.get(s))
         await self.cdp.call("Emulation.setDeviceMetricsOverride", {
-            "width": round(W / z), "height": round(H / z), "deviceScaleFactor": z, "mobile": False}, session=s)
+            "width": round(cw), "height": round(ch), "deviceScaleFactor": W / round(cw), "mobile": False}, session=s)
+
+    async def _fit_width(self, tab: "Tab") -> None:
+        """A page laid out wider than the page area (Bilibili needs ~1100 CSS px, the area is 1024): the right
+        part was cut off behind a sideways scrollbar. Zoom out just enough to fit (at most 1.6x wider)."""
+        await asyncio.sleep(1.0)
+        if tab.tor or tab.fit_w or not tab.session or self.mode == "screen" or tab.id not in self.tabs:
+            return
+        r = await self._safe("Runtime.evaluate", {"expression": "Math.max(document.documentElement.scrollWidth,"
+                             " document.body ? document.body.scrollWidth : 0)", "returnByValue": True},
+                             session=tab.session, timeout=3)
+        try:
+            sw = int(((r or {}).get("result") or {}).get("value") or 0)
+        except (TypeError, ValueError):
+            return
+        base = round(W / max(0.5, min(3.0, self.zoom)))
+        if sw > base * 1.02:
+            tab.fit_w = min(sw + 16, round(base * 1.6))        # + the vertical scrollbar's width
+            with contextlib.suppress(Exception):
+                await self._metrics(tab.session)
+            log(f"[web] page {sw} px wide (area {base}): zoomed out to fit")
+
+    async def _safe_metrics(self, s: str) -> None:
+        with contextlib.suppress(Exception):
+            await self._metrics(s)
 
     async def _refit(self, tab: "Tab") -> None:
         """After a real full screen (Tor windows): the window back in its parked place and size, and the page
@@ -1933,6 +1968,9 @@ class VRBrowser:
             fr = p.get("frame", {})
             if not fr.get("parentId"):
                 tab.url = fr.get("url", tab.url)
+                if tab.fit_w:                          # a new page: the normal page area first, measured after load
+                    tab.fit_w = 0
+                    asyncio.create_task(self._safe_metrics(tab.session))
                 if self.fs_screen and self.mode == "screen" and self._owns_video(tab):   # a new page ends full screen
                     asyncio.create_task(self._on_fullscreen(tab, False, ""))
                 if tab.focus is not None:              # the focused field went with the old document
@@ -1952,6 +1990,8 @@ class VRBrowser:
             self._send_tabs()
         elif method == "Page.frameStoppedLoading" and p.get("frameId") == tab.target:
             tab.loading = False
+            if not tab.tor:
+                asyncio.create_task(self._fit_width(tab))
             if tab.tor and tab.tor_state == "connecting" and tab.url.startswith(("http://", "https://")):
                 self._tor_ready(tab)                   # a page loaded through Tor (errors are chrome-error://)
             if active:
@@ -2162,13 +2202,13 @@ class VRBrowser:
 
     # ---------------------------------------------------------------- input
     def _xy(self, m: dict) -> tuple[float, float]:
-        z = max(0.5, min(3.0, self.zoom))
+        cw, ch = self._css_size(self.tab)
         try:
             x = min(1.0, max(0.0, float(m.get("x", 0.5))))
             y = min(1.0, max(0.0, float(m.get("y", 0.5))))
         except (TypeError, ValueError):
             x = y = 0.5
-        return x * W / z, y * H / z
+        return x * cw, y * ch
 
     def go(self, text: str) -> None:
         url = normalize_url(text, self.url)
@@ -2257,6 +2297,24 @@ class VRBrowser:
                 theater_lib.forget(str(m.get("key") or ""))
                 await client.text({"t": "theater", "changed": True})
             return
+        if t == "pagevid":                              # the phone's player bar on a site's full screen
+            if self.mode == "screen":
+                act = m.get("action")
+                if act == "toggle":
+                    js = "v.paused ? v.play() : v.pause();"
+                elif act == "seek":
+                    try:
+                        to = max(0.0, float(m.get("to")))
+                    except (TypeError, ValueError):
+                        return
+                    js = f"v.currentTime = {to:.2f};"
+                else:
+                    return
+                sid = self.video_session or self.session
+                await self._eval(sid, f"(() => {{ const v = {MAIN_VIDEO_JS}; if (!v) return false; try {{ {js} }} catch (_) {{}}"
+                                      f" return true; }})()", userGesture=True, awaitPromise=False)
+                await self._pagevid_send()
+            return
         if t == "games":                                # GM2: laptop games (start / close)
             if m.get("action") == "play":
                 await self.game_play(str(m.get("id") or ""))
@@ -2284,6 +2342,8 @@ class VRBrowser:
                 with contextlib.suppress(Exception):
                     self._desk_input(t, m)
             return
+        if self.mode == "screen" and t in ("ptr", "scroll"):
+            return
         if t == "ptr":
             x, y = self._xy(m)
             await self._safe("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": x, "y": y})
@@ -2291,6 +2351,7 @@ class VRBrowser:
             x, y = self._xy(m)
             btn = "right" if m.get("button") == "right" else "left"
             self.last_click = time.monotonic()
+            self.click_url = self.url
             if self.tab is not None and self.tab.tor and not HEADLESS:
                 # B2: Brave refuses a Tor window's full screen ("not granted") unless that window is its active
                 # one; a site's full-screen button (a real full screen there: no emulation in Tor windows) then works
@@ -2312,6 +2373,7 @@ class VRBrowser:
             key = m.get("key")
             if isinstance(key, str) and len(key) <= 20:
                 self.last_click = time.monotonic()
+                self.click_url = self.url
                 for e in key_events(key):
                     await self._safe("Input.dispatchKeyEvent", e)
         elif t == "text":
@@ -2320,6 +2382,7 @@ class VRBrowser:
                 s = _CTRL.sub("", s[:2000])
                 if s:
                     self.last_click = time.monotonic()
+                    self.click_url = self.url
                     await self._safe("Input.insertText", {"text": s})
         elif t == "nav":
             to = m.get("to")
@@ -2453,7 +2516,9 @@ class VRBrowser:
             log(f"[video] play ignored (background window {tab.id}), paused it")
             return
         now = time.monotonic()
-        user = now - self.last_click < 3.0             # phone input only (the page's flag is not trusted)
+        # phone input only (the page's flag is not trusted), and on this page: a video that starts by itself on
+        # the page a click opened is autoplay, not "you pressed play"
+        user = now - self.last_click < 3.0 and self.url.split("#")[0] == self.click_url.split("#")[0]
         d["user"] = user
         page = str(d.get("page", ""))
         from video_resolve import is_youtube, youtube_id
@@ -2479,6 +2544,10 @@ class VRBrowser:
             why = "just left VR, paused it"
         elif d.get("muted") and not user:
             why = "muted autoplay"
+        elif not user:
+            # autoplay: the video waits for you (press play on the page, or X = Play in VR)
+            asyncio.create_task(self._safe("Runtime.evaluate", {"expression": PAUSE_JS}, session=sid, timeout=5))
+            why = "autoplay, paused it (press play to watch)"
         elif is_youtube(page) or is_youtube(self.url):
             if not (youtube_id(page) or youtube_id(self.url)):
                 why = "YouTube preview (no video page)"
@@ -3052,12 +3121,35 @@ class VRBrowser:
         r = await self._safe("Runtime.evaluate", {"expression": expr, "returnByValue": True}, session=sid, timeout=5)
         return ((r or {}).get("result") or {}).get("value") is True
 
+    async def _pagevid_send(self) -> None:
+        """Where the page's video is (time, length, paused), for the phone's player bar in screen mode."""
+        sid = self.video_session or self.session
+        r = await self._safe("Runtime.evaluate", {"expression": f"(() => {{ const v = {MAIN_VIDEO_JS}; return v ?"
+                             " [v.currentTime, isFinite(v.duration) ? v.duration : 0, v.paused] : null; })()",
+                             "returnByValue": True}, session=sid, timeout=3)
+        val = ((r or {}).get("result") or {}).get("value")
+        if isinstance(val, list) and len(val) == 3:
+            await self.broadcast({"t": "pagevid", "time": round(float(val[0] or 0), 2), "dur": round(float(val[1] or 0), 1),
+                                  "paused": bool(val[2])})
+
+    async def _pagevid_loop(self) -> None:
+        while self.mode == "screen":
+            with contextlib.suppress(Exception):
+                await self._pagevid_send()
+            await asyncio.sleep(1.0)
+        self.pagevid_task = None
+
+    def _pagevid_start(self) -> None:
+        if not getattr(self, "pagevid_task", None):
+            self.pagevid_task = asyncio.create_task(self._pagevid_loop())
+
     async def _screen(self, title: str, tor: bool = False) -> None:
         self.mode = "screen"
         self.fs_screen = False
         msg = {"t": "video", "state": "screen", "title": title}
         self.video_msg = msg
         self.suppress_until = time.monotonic() + 3
+        self._pagevid_start()
         await self.broadcast(msg)
         await self.update_cast()
         if HEADLESS:
@@ -3107,6 +3199,7 @@ class VRBrowser:
             self.video_msg = msg
             await self.broadcast(msg)
             await self.update_cast()
+            self._pagevid_start()
             log(f"[video] the page went full screen: big screen ({self._lurl(tab, tab.url, 80)})")
         elif self.mode == "screen" and self.fs_screen and self._owns_video(tab)                 and (not sid or sid == self.video_session) and time.monotonic() > self.fs_ignore_off:
             if not top and not HEADLESS:

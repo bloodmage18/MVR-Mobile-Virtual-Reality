@@ -150,8 +150,9 @@ again closes it (B stays Home).
   track language, on/off and size are remembered.
 - **Theater**: a modern dark cinema around the big screen: a starry ceiling, dark slat walls with light strips,
   and the room picks up the colours of what is playing. A menu in front of you: **Seating** (Chairs / Grass /
-  Empty, ◀ ▶), **Room for all videos** (On: browser, YouTube and gallery videos on the big screen play in the
-  cinema too; Off: only here), **Watch from the Gallery**. R3 = screen distance and size, B = close.
+  Empty, ◀ ▶), **Watch from the Gallery**. R3 = screen distance and size, B = close. The room is only for
+  videos started here (Now showing, or the Gallery from this menu); videos from the browser play in the
+  floating space.
   Choices are remembered.
   **Now showing** on the big screen: the videos you watched (gallery files and web videos; never Tor windows),
   unfinished ones first with **Continue** and a progress bar. A = play from where you stopped (watched to the
@@ -165,8 +166,13 @@ goes back step by step and finally **Home** (the planets); B on Home stays Home 
 ## Full screen and the big screen
 
 - **A site's own full-screen button** (or F, or a double-click on a player) puts that player on the big
-  screen, with the site's controls (play / pause, seek, volume). It also works for embedded players (a
-  video from another site inside a page). The site's exit button or Esc brings you back to the browser; so does B.
+  screen, full screen only (no page scrollbar; the site's own controls stay hidden) with **the player bar**:
+  A = play / pause, d-pad ←→ = 10 s, the seek bar, Y = display format (3D side by side, 360 ...), screen
+  size, X = hide the bar. It also works for embedded players (a video from another site inside a page). The
+  site's exit button or Esc brings you back to the browser; so does B.
+- **No autoplay**: a video that starts by itself when a page opens (Bilibili, news sites ...) is paused and
+  waits for you: press play on the page (or X = Play in VR).
+- **Wide pages** (Bilibili's layout needs more width than the page area) are zoomed out just enough to fit.
 - **R3 on the big screen** (live page or a flat video): move the screen with the left stick or d-pad:
   up / down = farther / closer, left / right = smaller / bigger. R3 or B = done. It is remembered.
 - **Start re-centres up/down too**: where you look becomes straight ahead, also when you lie down or recline.

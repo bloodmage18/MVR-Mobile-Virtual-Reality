@@ -1157,6 +1157,9 @@ function onMessage(m) {
       break;
     case "video": onVideoMsg(m); break;
     case "theater": if (theater.menu) theaterLoad(); break;
+    case "pagevid":
+      pv.t = +m.time || 0; pv.d = +m.dur || 0; pv.paused = !!m.paused; pv.at = performance.now();
+      break;
     case "games":                                // a laptop game started / failed / closed
       if (games.open) gamesLoad();
       else if (games.resume && state.mode === "browser") { games.resume = false; gamesShow(); }
@@ -1303,7 +1306,10 @@ function onVideoMsg(m) {
         hudShow({title: "Desktop", text: "Look = mouse, A = click, X = right click, stick = scroll, L3 = keyboard, B = back"}, 6000);
       } else {
         desktopStop();
-        hudShow({title: m.title || "Video", text: "Playing on the big screen. B = back, R3 = move / resize the screen"}, 5000);
+        setProj("flat"); state.vstereo = "mono"; state.force2D = false;
+        state.vw = state.info.w || 16; state.vh = state.info.h || 9;
+        bar.userHidden = false; barShow(5000);
+        hudShow({title: m.title || "Video", text: "A = play / pause  ←→ = 10 s  Y = display format  X = hide bar  R3 = screen  B = back"}, 5000);
       }
       break;
     case "error":
@@ -1320,8 +1326,15 @@ function onVideoMsg(m) {
       break;
   }
 }
-function mediaTime() { return pb.mode === "split" ? (aud.currentTime || 0) : (video.currentTime || 0); }
+const pv = {t: 0, d: 0, paused: true, at: 0};         // the page's video while it fills the big screen
+function screenBar() { return state.mode === "screen" && !desk.on && !gal.viewing; }
+function barMode() { return state.mode === "vr" || screenBar(); }
+function mediaTime() {
+  if (screenBar()) return pv.t + (pv.paused || !pv.at ? 0 : (performance.now() - pv.at) / 1000);
+  return pb.mode === "split" ? (aud.currentTime || 0) : (video.currentTime || 0);
+}
 function mediaDuration() {
+  if (screenBar()) return pv.d > 0 ? pv.d : NaN;
   const d = video.duration;
   if (isFinite(d) && d > 0) return d;
   return pb.m && pb.m.duration > 0 ? pb.m.duration : NaN;
@@ -1968,6 +1981,7 @@ function splitTick(S) {
 function seekTo(t) {
   const d = mediaDuration();
   t = clamp(t, 0, isFinite(d) ? Math.max(0, d - 0.5) : Infinity);
+  if (screenBar()) { pv.t = t; pv.at = performance.now(); send({t: "pagevid", action: "seek", to: +t.toFixed(2)}); return; }
   try {
     if (pb.mode === "split") { aud.currentTime = t; video.currentTime = t; }
     else video.currentTime = t;
@@ -1994,8 +2008,17 @@ function updateVideoTexture() {
   videoDirty = false;
   if (uploadTex(videoTex, video, video.videoWidth, video.videoHeight, isCinema(state.proj))) videoHasFrame = true;
 }
-function isPaused() { return demoVideoSrc ? !!state.demoPaused : (pb.mode === "split" ? aud.paused : video.paused); }
+function isPaused() {
+  if (screenBar()) return pv.paused;
+  return demoVideoSrc ? !!state.demoPaused : (pb.mode === "split" ? aud.paused : video.paused);
+}
 function togglePlay() {
+  if (screenBar()) {
+    pv.t = mediaTime(); pv.at = performance.now(); pv.paused = !pv.paused;
+    send({t: "pagevid", action: "toggle"});
+    hudShow({title: pv.paused ? "❚❚ Paused" : "▶ Play", text: timeText()}, 1500); barShow(4000);
+    return;
+  }
   if (state.mode !== "vr") return;
   if (demoVideoSrc) { state.demoPaused = !state.demoPaused; barShow(4000); return; }
   if (isPaused()) { playVideo(); hudShow({title: "▶ Play", text: timeText()}, 1500); }
@@ -2010,14 +2033,15 @@ function fmtT(s) {
 }
 function timeText() { return fmtT(mediaTime()) + " / " + fmtT(mediaDuration()); }
 function seek(ds) {
-  if (state.mode !== "vr" || !pb.mode) return;
+  if (state.mode !== "vr" && !screenBar()) return;
+  if (state.mode === "vr" && !pb.mode) return;
   seekTo(mediaTime() + ds);
   const d = mediaDuration();
   hudShow({title: (ds < 0 ? "◀◀ " : "▶▶ ") + Math.abs(ds) + " s", text: timeText(),
            pct: isFinite(d) && d > 0 ? mediaTime() / d * 100 : null}, 1800);
 }
 function cycleProjection() {
-  if (state.mode !== "vr") return;
+  if (state.mode !== "vr" && !screenBar()) return;
   imageTestAbort();
   let i = Y_CYCLE.indexOf(state.proj), next;
   do { i = (i + 1) % Y_CYCLE.length; next = Y_CYCLE[i]; } while (next === "mesh" && !state.hasMesh);
@@ -2027,7 +2051,7 @@ function userProjection(p) {
   imageTestAbort();
   setProj(p);
   hudShow({title: projLabel(p) + (p === state.projAuto ? " (auto)" : ""), text: "Y = try the next one"}, 2500);
-  if (pb.vid) send({t: "proj", vid: pb.vid, projection: p, source: "user"});
+  if (pb.vid && state.mode === "vr") send({t: "proj", vid: pb.vid, projection: p, source: "user"});
 }
 function unlockVideo() {                       // inside the start tap: lets later play() calls have sound (iOS)
   for (const el of [video, aud]) {
@@ -2584,19 +2608,20 @@ const BAR_BTNS = [["back", 250], ["rew", 120], ["play", 120], ["fwd", 120], ["se
 const BAR_RECTS = (() => { let x = 4; return BAR_BTNS.map(([id, w]) => { const r = {id, x, y: 100, w, h: 212}; x += w + 8; return r; }); })();
 const bar = {until: 0, a: 0, yaw: 0, hi: -1, hiSrc: "", hiAt: 0, gazeAtPad: -1, gazeBtn: -1, gazeU: 0, userHidden: false, onBar: false};
 function barShow(ms) {
-  if (state.mode !== "vr") return;
+  if (!barMode()) return;
   const now = performance.now();
   if (!barVisible()) bar.yaw = isCinema(state.proj) ? 0 : headYawOf(currentRotation());
   bar.userHidden = false;
   bar.until = Math.max(bar.until, now + (ms || 4000));
 }
 function barVisible() {
-  if (state.mode !== "vr" || bar.userHidden) return false;
+  if (!barMode() || bar.userHidden) return false;
   const now = performance.now();
   return now < bar.until || isPaused() || (bar.onBar && bar.a > 0.5) || (bar.hiSrc === "pad" && bar.hi >= 0 && now - bar.hiAt < 4000);
 }
 function barQuad() { return quadAt(bar.yaw, -22 * deg, 2.0, 1.8, 0.28); }
 function barEnabled(id) {
+  if (screenBar() && (id === "cc" || id === "kbd")) return false;
   if (id === "cc") return subs.list.length > 0;
   return !((id === "smaller" || id === "bigger") && !isCinema(state.proj));
 }
@@ -2959,11 +2984,11 @@ function updatePointer(R) {
       state.ptrTarget = "subs"; state.ptrHit = {p: h.p, t: h.t};
     }
   }
-  if (!state.ptrTarget && state.mode === "vr" && bar.a > 0.5) {
+  if (!state.ptrTarget && barMode() && bar.a > 0.5) {
     const h = hitQuad(barQuad(), o, dir);
     if (h) { state.ptrTarget = "bar"; state.ptrHit = {p: h.p, t: h.t}; bar.onBar = true; barBtn = barBtnAt(h.u, h.v); barU = h.u; }
   }
-  if (state.mode === "vr") barGaze(barBtn, barU);
+  if (barMode()) barGaze(barBtn, barU);
   if (state.ptrTarget) { state.ptr = null; return; }
   const P = pageScreen();
   if (!P || state.panelA < 0.5) { state.ptr = null; return; }
@@ -2984,7 +3009,7 @@ function click() {
   clickFlash = performance.now();
 }
 function pressA() {                              // A-to-click in every mode (the keyboard handles its own A first)
-  if (state.mode === "vr") { if (barVisible() && bar.hi >= 0) barAction(bar.hi); else togglePlay(); return; }
+  if (barMode()) { if (barVisible() && bar.hi >= 0) barAction(bar.hi); else togglePlay(); return; }
   if (resolving) { hudShow({title: hud3.title || "Video", text: "Getting the video ready…  B = cancel"}, 3000); return; }
   if (state.ptrTarget === "chrome") { chromeClick(state.chromeHit); return; }
   click();
@@ -3112,6 +3137,22 @@ function onButton(b) {
   if (state.mode === "vr") {
     switch (b) {
       case 11: subsCardToggle(true); break;
+      case 0: pressA(); break;
+      case 1: exitVr(); break;
+      case 2:
+        if (barVisible()) { bar.userHidden = true; bar.until = 0; bar.hi = -1; bar.hiSrc = ""; }
+        else barShow(4000);
+        break;
+      case 3: cycleProjection(); break;
+      case 9: barMove(-1); break;
+      case 10: barMove(1); break;
+      case 13: seek(-10); break;
+      case 14: seek(10); break;
+    }
+    return;
+  }
+  if (screenBar()) {
+    switch (b) {
       case 0: pressA(); break;
       case 1: exitVr(); break;
       case 2:
@@ -4096,7 +4137,7 @@ const ROOM = {eye: 1.2, slope: 0.29, ceil: 3.4, back: 2.5};      // eye 1.2 m ab
 function theaterSave() { try { localStorage.setItem("vrb_theater", JSON.stringify({seat: theater.seat, forAll: theater.forAll})); } catch (_) {} }
 function theaterWanted() {
   if (theater.menu || (theater.resume && appLoading())) return true;
-  return (theater.forAll || theater.active) && ((state.mode === "vr" && isCinema(state.proj)) || state.mode === "screen");
+  return theater.active && ((state.mode === "vr" && isCinema(state.proj)) || state.mode === "screen");
 }
 function roomTex(w, h, draw) {                   // a repeating canvas texture, drawn once
   const c = document.createElement("canvas"); c.width = w; c.height = h;
@@ -4342,7 +4383,7 @@ function theaterScreenQuad() {                   // flat, in front of the curved
   return {M: I3, c: [0, C.y, -C.d * 0.98], w, h: C.h};
 }
 // the menu card: seating, room for all videos, watch from the Gallery
-const THEATER_ROWS = 3;
+const THEATER_ROWS = 2;
 function theaterMenuDraw() {
   const U = theater.ui || (theater.ui = uiCanvas(1024, 520)), g = U.g;
   const key = [theater.seat, theater.forAll, theater.hi, theater.zone].join("|");
@@ -4352,8 +4393,7 @@ function theaterMenuDraw() {
   g.strokeStyle = "#2b3b5c"; g.lineWidth = 6; g.strokeRect(3, 3, 1018, 514);
   g.textBaseline = "middle"; g.textAlign = "left"; g.fillStyle = "#f2f5fa"; g.font = `700 52px ${FONT}`;
   g.fillText("Theater", 40, 62);
-  const rows = [["Seating", "◀ " + SEAT_NAMES[theater.seat] + " ▶"], ["Room for all videos", theater.forAll ? "◀ On ▶" : "◀ Off ▶"],
-                ["Watch from the Gallery", "A ▶"]];
+  const rows = [["Seating", "◀ " + SEAT_NAMES[theater.seat] + " ▶"], ["Watch from the Gallery", "A ▶"]];
   rows.forEach(([l, v], i) => {
     const y = 160 + i * 110, on = theater.zone === "menu" && theater.hi === i;
     g.fillStyle = on ? "#1d2a44" : "#121826"; rr(g, 24, y - 46, 976, 92, 18); g.fill();
@@ -4385,7 +4425,7 @@ function theaterButton(b) {
     else if (b === 11) theater.li = Math.max(0, theater.li - LIB_COLS);
     else if (b === 12) {
       if (theater.li + LIB_COLS < n) theater.li += LIB_COLS; else { theater.zone = "menu"; theater.hi = 0; }
-    } else if (b === 0) { if (theater.lib[theater.li]) theaterPlay(theater.lib[theater.li]); else { theater.zone = "menu"; theater.hi = 2; } }
+    } else if (b === 0) { if (theater.lib[theater.li]) theaterPlay(theater.lib[theater.li]); else { theater.zone = "menu"; theater.hi = 1; } }
     else if (b === 2) {
       const e = theater.lib[theater.li];
       if (e) { send({t: "theater", action: "forget", key: e.key}); theater.lib.splice(theater.li, 1); theater.li = clamp(theater.li, 0, Math.max(0, theater.lib.length - 1)); }
@@ -4395,12 +4435,11 @@ function theaterButton(b) {
   }
   if (b === 11 && theater.hi === 0) { theater.zone = "lib"; return; }
   if (b === 11 || b === 12) theater.hi = clamp(theater.hi + (b === 12 ? 1 : -1), 0, THEATER_ROWS - 1);
-  else if (b === 13 || b === 14 || (b === 0 && theater.hi < 2)) {
+  else if (b === 13 || b === 14 || (b === 0 && theater.hi === 0)) {
     const d = b === 13 ? -1 : 1;
     if (theater.hi === 0) theater.seat = SEATS[(SEATS.indexOf(theater.seat) + d + SEATS.length) % SEATS.length];
-    else if (theater.hi === 1) theater.forAll = !theater.forAll;
     theaterSave();
-  } else if (b === 0 && theater.hi === 2) { theater.menu = false; galShow(); }
+  } else if (b === 0 && theater.hi === 1) { theater.menu = false; galShow(); }
   else if (b === 1) { theater.menu = false; theater.active = false; launcherToggle(true); }   // B = back Home
 }
 
@@ -4442,10 +4481,10 @@ function drawUiQuad(T, Q, alpha) {
   gl.uniform1i(U.uSharp, 0);
 }
 const SPHERE_MODEL = modelRS(I3, [30, 30, 30], [0, 0, 0]);
-function drawVideo(eye, VP, VProt) {
+function drawVideo(eye, VP, VProt, T = videoTex, alpha = state.videoA) {
   const P0 = PROJ[state.proj];
-  bindTex(videoTex);
-  gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, state.videoA);
+  bindTex(T);
+  gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, alpha);
   if (P0.fam === "mesh") {                       // B6: the video's own projection mesh
     if (!meshGL) return;
     gl.uniformMatrix4fv(U.uVP, false, VProt);
@@ -4461,7 +4500,7 @@ function drawVideo(eye, VP, VProt) {
     const w = eyeWindow(state.proj, eye);
     gl.uniform1i(U.uProj, P0.up);
     gl.uniform4f(U.uWin, w[0], w[1], w[2], w[3]);
-    gl.uniform2f(U.uTexel, 1 / Math.max(1, videoTex.w), 1 / Math.max(1, videoTex.h));
+    gl.uniform2f(U.uTexel, 1 / Math.max(1, T.w), 1 / Math.max(1, T.h));
     drawMesh(SPHERE, SPHERE_MODEL);
     gl.uniform1i(U.uProj, 0);
   } else {                                       // cinema screen (flat / flat_sbs / flat_tb)
@@ -4510,7 +4549,10 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
   const seatsLate = theater.a > 0.002;           // drawn after the page / video screen (they are in front of it)
   // browser panel (or the live page on the cinema screen)
   const P = panelParams();
-  if (state.panelA > 0.002) {
+  const pageFormat = screenBar() && state.proj !== "flat" && state.cinemaT > 0.5;   // the site's picture as SBS / 360 ...
+  if (pageFormat && state.panelA > 0.002) drawVideo(eye, VP, VProt, screenTex(), state.panelA);
+  gl.uniformMatrix4fv(U.uVP, false, VP);
+  if (state.panelA > 0.002 && !pageFormat) {
     gl.uniform1f(U.uAlpha, state.panelA);
     gl.uniform1i(U.uMode, 1); gl.uniform4f(U.uColor, 0.13, 0.15, 0.2, 1);           // bezel
     const b = 0.025 + 0.03 * ease(state.cinemaT);
@@ -4529,7 +4571,7 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
   // tab strip + address bar
   if (chromeVisible()) drawUiQuad(chromeUi.T, chromeQuad(), state.panelA);
   // VR player bar
-  if (vr && bar.a > 0.002) drawUiQuad(barUi.T, barQuad(), bar.a);
+  if (barMode() && bar.a > 0.002) drawUiQuad(barUi.T, barQuad(), bar.a);
   if (vr && subs.card) drawUiQuad(subsCardUi.T, subsCardQuad(), 1);
   // gallery grid / Home (planets, tree, orbit) — under the HUD card
   if (gal.a > 0 && gal.ui) drawUiQuad(gal.ui.T, galQuad(), gal.a);
@@ -4630,7 +4672,7 @@ function frame(t) {
   if (launcher.a > 0 && homeTheme === "tree") treeDraw();
   if (gal.a > 0) galDraw();
   if (games.a > 0) gamesDraw();
-  if (state.mode === "vr" && bar.a > 0.002) barDraw(now);
+  if (barMode() && bar.a > 0.002) barDraw(now);
   if (state.mode === "vr") subsTick(dt, R);
   if (subs.card) subsCardDraw();
   if (kb.open) kbDraw(now);

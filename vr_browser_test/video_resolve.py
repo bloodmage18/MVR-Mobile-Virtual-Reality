@@ -193,6 +193,15 @@ def youtube_watch_url(url: str) -> str | None:
     return f"https://www.youtube.com/watch?v={vid}" if vid else None
 
 
+def ytdlp_page_url(url: str) -> str:
+    """The address yt-dlp knows for a page: YouTube's watch page; Bilibili without its /en/ part (the English
+    site's /en/video/BV... is not recognised: the generic extractor found no video, 2026-11-22)."""
+    yt = youtube_watch_url(url)
+    if yt:
+        return yt
+    return re.sub(r"^(https?://(?:www\.|m\.)?bilibili\.com)/en/(video|bangumi|list)/", r"\1/\2/", url)
+
+
 def youtube_start(url: str) -> float | None:
     t = (parse_qs(urlparse(url).query).get("t") or [""])[0]
     m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(\d+)s?", t or "")
@@ -679,7 +688,7 @@ class Resolver:
                 return hit
         task = self.inflight.get(key)
         if task is None:
-            url = youtube_watch_url(page_url) or page_url
+            url = ytdlp_page_url(page_url)
             task = asyncio.create_task(self._lookup(url, cookies))
             self.inflight[key] = task
 
