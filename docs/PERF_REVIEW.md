@@ -107,7 +107,32 @@ Two sessions (07:42–07:51 and 18:42–18:55), 269 samples, all `vtex=full`, 60
 
 **Next iPhone session:** if `txf` climbs during plain playback, Safari is evicting data and the page restarts. Pacing keeps the laptop cost low either way, but the restarts could then be avoided too.
 
-## Round 2 (proposed): phone page tidy-up, low risk
+## A08 picture quality (2026-11-22)
+
+The owner reported the A08 looking much worse than the iPhone. Checked in perf.log:
+- **Not a regression in what it renders.** Every A08 session since the start rendered 1599×720 at render scale 1.0. Videos came in at full resolution (1080p, 1440p, 4K earlier; the 480p was a DVD rip). The A08 never used the Round 1 upload change (`vtex=sub`).
+- **The big gap is the hardware.** iPhone 12: 2532×1170, about 1266×1170 per eye. A08: 1600×720, 800×720 per eye. That is about 2.6× the pixels per eye, on a sharper screen.
+- **Found and fixed: a 1-pixel canvas mismatch.** The A08 canvas was **1599** pixels wide on a 1600-pixel screen (CSS width × devicePixelRatio rounded down). The browser then stretches the whole frame by 1 pixel, which resamples every pixel with a slight blur. The iPhone's canvas matched its screen exactly (2532).
+  - Round 2 sizes the canvas from Chrome's exact device-pixel size (`devicePixelContentBoxSize`), but only when it is within 2 px of the computed size. Under device emulation Chrome reported the CSS size there, which would have quartered the resolution; the guard was caught by the regression test.
+  - To check on the A08: perf.log `w` should read **1600**.
+
+## Round 2 (done 2026-11-22): phone page tidy-up
+
+| Change | Where | Check [TEST, headless Brave, software WebGL, 1600×720, old vs new page] |
+|---|---|---|
+| Shader: 360 maths, cursor-ring maths and sharpening derivatives only computed in the branch that uses them | `FS` | 360 equirect and EAC pixel-identical; panel off by at most 1 level |
+| Magnified textures: one sample instead of the 4-sample box (sharper and cheaper up close); minified unchanged | `FS` `uSharp` | flat 1080p chart: mean diff 0.15, max 10 levels (only where magnified) |
+| Grass seating: one mesh instead of 70 draw calls per eye (same tufts, same order) | `drawSeats` | Theater Grass: mean diff 0.01, max 1 |
+| Orbit theme rings: one mesh instead of 72 draw calls per eye, turned by the model matrix | `drawEye` | Home Orbit: sub-pixel edge shifts on the tiny rings only |
+| Stars skipped when the Theater room fully encloses the view | `drawEye` | – |
+| Canvas sizing via ResizeObserver: no layout read every frame; exact device pixels (fixes A08 1599 → 1600) | `resize` | sizes identical to before under emulation (1600×720) |
+
+**Speed gain not yet measured.** A software-WebGL benchmark on the laptop was tried as a proxy, but a hidden headless tab doesn't drive `requestAnimationFrame` reliably, so it gave no usable numbers. Measure on the phones instead:
+- **A08:** `w` = 1600, fps stays 90; watch battery drain over a session.
+- **iPhone:** fps and JS per frame in the Theater room and the Home Orbit theme.
+- **Both:** the `p95` frame time.
+
+## Round 2 (original proposal)
 
 | Change | Where | Expected gain | Risk |
 |---|---|---|---|

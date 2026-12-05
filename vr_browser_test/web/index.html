@@ -243,8 +243,8 @@ void main() {
   gl_Position = uVP * uModel * vec4(p, 1.0);
   gl_PointSize = aUV.x * uPt;
 }`;
-// B1 (sharp 4-tap minification), B5 (per-fragment sphere sampling). All derivatives are taken
-// before any branch on per-fragment data (uniform control flow).
+// B1 (sharp 4-tap minification), B5 (per-fragment sphere sampling). Implicit derivatives (texture(),
+// dFdx) are only used under branches on uniforms; the per-fragment magnified/minified choice uses textureGrad.
 const FS = `#version 300 es
 precision highp float;
 in vec2 vUV;
@@ -281,37 +281,47 @@ vec2 eacUV(vec3 d) {
   return vec2((e.x + g.x) / 3.0, (e.y + 1.0 - g.y) / 2.0);
 }
 void main() {
-  vec2 uv = vec2(vUV.x * uUVT.x + uUVT.y, vUV.y * uUVT.z + uUVT.w);
-  vec2 dx = dFdx(uv) * 0.25, dy = dFdy(uv) * 0.25;
-  vec3 d = normalize(vDir + vec3(0.0, 0.0, -1e-6));
-  float lon = atan(d.x, -d.z);                       // 0 straight ahead (-Z), + to the right (+X)
-  float lat = acos(clamp(d.y, -1.0, 1.0));           // 0 up
-  vec2 su = uProj == 2 ? vec2(lon / PI + 0.5, lat / PI) : vec2(lon / (2.0 * PI) + 0.5, lat / PI);
-  vec2 g1x = dFdx(su), g1y = dFdy(su);
-  vec2 u2 = vec2(fract(su.x + 0.5), su.y);           // seam: use the derivative of the shifted u when smaller
-  vec2 g2x = dFdx(u2), g2y = dFdy(u2);
-  if (abs(g2x.x) + abs(g2y.x) < abs(g1x.x) + abs(g1y.x)) { g1x.x = g2x.x; g1y.x = g2y.x; }
-  float r = length(vUV - 0.5) * 2.0, fw = max(fwidth(r), 1e-3);
+  // Round 2 (2026-11-22): each calculation lives in the branch that needs it. The branches test uniforms only,
+  // so derivatives inside them stay valid; before, every fragment of every draw paid for the 360 maths.
   if (uMode == 0) {
     vec4 c;
     if (uProj == 0) {
+      vec2 uv = vec2(vUV.x * uUVT.x + uUVT.y, vUV.y * uUVT.z + uUVT.w);
       if (uSharp == 1) {
-        c = (texture(uTex, uv + dx + dy, -1.0) + texture(uTex, uv + dx - dy, -1.0) +
-             texture(uTex, uv - dx + dy, -1.0) + texture(uTex, uv - dx - dy, -1.0)) * 0.25;
+        vec2 gx = dFdx(uv), gy = dFdy(uv);
+        vec2 ts = vec2(textureSize(uTex, 0)), fx = gx * ts, fy = gy * ts;
+        if (max(dot(fx, fx), dot(fy, fy)) <= 1.0) {
+          c = textureGrad(uTex, uv, gx, gy);       // magnified: one tap is cheaper and sharper than the box
+        } else {                                   // minified: 4-tap box at LOD -1 (B1)
+          vec2 dx = gx * 0.25, dy = gy * 0.25, hx = gx * 0.5, hy = gy * 0.5;
+          c = (textureGrad(uTex, uv + dx + dy, hx, hy) + textureGrad(uTex, uv + dx - dy, hx, hy) +
+               textureGrad(uTex, uv - dx + dy, hx, hy) + textureGrad(uTex, uv - dx - dy, hx, hy)) * 0.25;
+        }
       } else c = texture(uTex, uv);
-    } else if (uProj == 3) {
-      vec2 st = uWin.xy + eacUV(d) * uWin.zw;
-      c = textureLod(uTex, st, 0.0);
     } else {
-      vec2 st = uWin.xy + su * uWin.zw;
-      st = clamp(st, uWin.xy + uTexel * 0.5, uWin.xy + uWin.zw - uTexel * 0.5);   // no bleed from the other eye
-      c = textureGrad(uTex, st, g1x * uWin.zw, g1y * uWin.zw);
-      if (uProj == 2 && (su.x < 0.0 || su.x > 1.0)) c = vec4(0.0, 0.0, 0.0, 1.0);
+      vec3 d = normalize(vDir + vec3(0.0, 0.0, -1e-6));
+      if (uProj == 3) {
+        vec2 st = uWin.xy + eacUV(d) * uWin.zw;
+        c = textureLod(uTex, st, 0.0);
+      } else {
+        float lon = atan(d.x, -d.z);                   // 0 straight ahead (-Z), + to the right (+X)
+        float lat = acos(clamp(d.y, -1.0, 1.0));       // 0 up
+        vec2 su = uProj == 2 ? vec2(lon / PI + 0.5, lat / PI) : vec2(lon / (2.0 * PI) + 0.5, lat / PI);
+        vec2 g1x = dFdx(su), g1y = dFdy(su);
+        vec2 u2 = vec2(fract(su.x + 0.5), su.y);       // seam: use the derivative of the shifted u when smaller
+        vec2 g2x = dFdx(u2), g2y = dFdy(u2);
+        if (abs(g2x.x) + abs(g2y.x) < abs(g1x.x) + abs(g1y.x)) { g1x.x = g2x.x; g1y.x = g2y.x; }
+        vec2 st = uWin.xy + su * uWin.zw;
+        st = clamp(st, uWin.xy + uTexel * 0.5, uWin.xy + uWin.zw - uTexel * 0.5);   // no bleed from the other eye
+        c = textureGrad(uTex, st, g1x * uWin.zw, g1y * uWin.zw);
+        if (uProj == 2 && (su.x < 0.0 || su.x > 1.0)) c = vec4(0.0, 0.0, 0.0, 1.0);
+      }
     }
     o = vec4(c.rgb * uTint, uAlpha * c.a);            // the picture's own transparency (planets, glows, the tree)
   } else if (uMode == 1) {
     o = vec4(uColor.rgb, uColor.a * uAlpha);
   } else if (uMode == 2) {
+    float r = length(vUV - 0.5) * 2.0, fw = max(fwidth(r), 1e-3);
     float ring = smoothstep(0.52 - fw, 0.52 + fw, r) * (1.0 - smoothstep(0.80 - fw, 0.80 + fw, r));
     float edge = smoothstep(0.38 - fw, 0.38 + fw, r) * (1.0 - smoothstep(0.97 - fw, 0.97 + fw, r));
     float a = max(ring, edge * 0.55);
@@ -3448,10 +3458,29 @@ setInterval(sendPerf, 5000);
 video.addEventListener("waiting", () => { perf.waits = (perf.waits || 0) + 1; });
 aud.addEventListener("waiting", () => { if (pb.mode === "split") perf.waits = (perf.waits || 0) + 1; });
 
+// Canvas size (Round 2, 2026-11-22). A ResizeObserver keeps the CSS size, so the frame loop no longer reads
+// layout every frame. When nothing is scaled, Chrome also reports the exact device-pixel size: CSS size x
+// devicePixelRatio rounded to 1599 of 1600 on the A08, and the browser then stretched every frame to fit
+// (a slight blur over everything). Safari doesn't report it and keeps the old sizing.
+const cssBox = {w: 0, h: 0, pw: 0, ph: 0};
+try {
+  const ro = new ResizeObserver((es) => {
+    const e = es[es.length - 1], c = e.contentBoxSize && e.contentBoxSize[0], p = e.devicePixelContentBoxSize && e.devicePixelContentBoxSize[0];
+    cssBox.w = c ? c.inlineSize : canvas.clientWidth; cssBox.h = c ? c.blockSize : canvas.clientHeight;
+    cssBox.pw = p ? p.inlineSize : 0; cssBox.ph = p ? p.blockSize : 0;
+  });
+  try { ro.observe(canvas, {box: "device-pixel-content-box"}); } catch (_) { ro.observe(canvas); }
+} catch (_) {}
 function resize() {
-  const dpr = (DPR_OVERRIDE || Math.min(window.devicePixelRatio || 1, state.stereo ? 3 : 2)) * renderScale();   // B3
+  const dprRaw = window.devicePixelRatio || 1, cap = state.stereo ? 3 : 2;
+  const dpr = (DPR_OVERRIDE || Math.min(dprRaw, cap)) * renderScale();   // B3
   curDpr = dpr;
-  const w = Math.round((canvas.clientWidth || innerWidth) * dpr), h = Math.round((canvas.clientHeight || innerHeight) * dpr);
+  const cw = cssBox.w || canvas.clientWidth || innerWidth, ch = cssBox.h || canvas.clientHeight || innerHeight;
+  let w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+  // the exact size only fixes rounding (within 2 px); anything else (seen under device emulation: the CSS
+  // size) is ignored, so it can never lower the resolution
+  if (!DPR_OVERRIDE && renderScale() === 1 && dprRaw <= cap && cssBox.pw > 0 &&
+      Math.abs(cssBox.pw - w) <= 2 && Math.abs(cssBox.ph - h) <= 2) { w = cssBox.pw; h = cssBox.ph; }
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w; canvas.height = h;
     scheduleHello();
@@ -4272,10 +4301,19 @@ function drawSeats(VP) {
     drawMesh(theater.chairs.mesh, IDENT);
   } else if (theater.seat === "grass") {
     bindTex(t.tuft); gl.uniform1i(U.uMode, 0); gl.uniform1f(U.uAlpha, a);
-    for (let k = 0; k < 70; k++) {
-      const z = front + 0.8 + rnd(k + 400) * (-0.9 - front - 0.8), x = (rnd(k + 500) - 0.5) * 2 * (half - 0.4);
-      drawMesh(QUAD, modelRS(I3, [0.32, 0.2, 1], [x, floorY(z) + 0.18, z]));
+    const key = front.toFixed(2) + "|" + half.toFixed(2);      // one mesh (was 70 draw calls per eye)
+    if (!theater.grassM || theater.grassM.key !== key) {
+      if (theater.grassM) freeMesh(theater.grassM.mesh);
+      const v = [], idx = [];
+      for (let k = 0; k < 70; k++) {                            // same tufts, same order as before
+        const z = front + 0.8 + rnd(k + 400) * (-0.9 - front - 0.8), x = (rnd(k + 500) - 0.5) * 2 * (half - 0.4);
+        const y = floorY(z) + 0.18, n = v.length / 5;
+        v.push(x - 0.32, y - 0.2, z, 0, 1,  x + 0.32, y - 0.2, z, 1, 1,  x + 0.32, y + 0.2, z, 1, 0,  x - 0.32, y + 0.2, z, 0, 0);
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
+      theater.grassM = {key, mesh: makeMesh(v, idx)};
     }
+    drawMesh(theater.grassM.mesh, IDENT);
   }
   gl.uniform3f(U.uTint, 1, 1, 1);
 }
@@ -4515,6 +4553,7 @@ function drawVideo(eye, VP, VProt, T = videoTex, alpha = state.videoA) {
   }
   gl.uniform1i(U.uGeo, 0);
 }
+let orbitRings = null;
 function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
   gl.viewport(x, y, w, h); gl.scissor(x, y, w, h);
   gl.clearColor(0, 0, 0.004, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -4528,7 +4567,7 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
 
   // stars
   const sphereCover = vr && !isCinema(state.proj) ? state.videoA : 0;
-  if (sphereCover < 0.999) {
+  if (sphereCover < 0.999 && theater.a < 0.999) {     // (a fully shown theater room hides them: closed box)
     gl.uniformMatrix4fv(U.uVP, false, VProt);
     gl.uniform1i(U.uMode, 3); gl.uniform1f(U.uAlpha, 1);
     gl.uniform1f(U.uPt, Math.max(1, h / 720));            // h is in device pixels already
@@ -4580,10 +4619,16 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
   if (launcher.a > 0 && homeTheme === "orbit") {  // the orbit: small rings along the circle the apps travel on
     gl.uniform1i(U.uMode, 2); gl.uniform1i(U.uProj, 0); gl.uniform1i(U.uGeo, 0);
     gl.uniform1f(U.uAlpha, launcher.a * 0.6); gl.uniform4f(U.uColor, 0.45, 0.65, 1, 1);
-    for (let k = 0; k < 72; k++) {
-      const yaw = launcher.yaw + launcher.spin + k * 2 * Math.PI / 72, M = mul3(rotY(yaw), rotX(-4 * deg));
-      drawMesh(QUAD, modelRS(M, [0.018, 0.018, 1], mv3(M, [0, -0.33, -ORBIT_R])));
+    if (!orbitRings) {                              // one mesh (was 72 draw calls per eye); same rings
+      const v = [], idx = [], C4 = [[-1, -1, 0, 1], [1, -1, 1, 1], [1, 1, 1, 0], [-1, 1, 0, 0]];
+      for (let k = 0; k < 72; k++) {
+        const M = mul3(rotY(k * 2 * Math.PI / 72), rotX(-4 * deg)), P = mv3(M, [0, -0.33, -ORBIT_R]), n = v.length / 5;
+        for (const [cx, cy, u, w] of C4) { const q = mv3(M, [cx * 0.018, cy * 0.018, 0]); v.push(P[0] + q[0], P[1] + q[1], P[2] + q[2], u, w); }
+        idx.push(n, n + 1, n + 2, n, n + 2, n + 3);
+      }
+      orbitRings = makeMesh(v, idx);
     }
+    drawMesh(orbitRings, modelRS(rotY(launcher.yaw + launcher.spin), [1, 1, 1], [0, 0, 0]));
   }
   if (launcher.a > 0) for (let i = 0; i < APPS.length; i++) drawUiQuad(launcher.ui[i].T, planetQuad(i), launcher.a);
   // HUD card
