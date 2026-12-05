@@ -1,0 +1,377 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/game.gd" id="1_game"]
+[ext_resource type="Script" path="res://scripts/ship.gd" id="2_ship"]
+[ext_resource type="Script" path="res://scripts/track.gd" id="3_track"]
+[ext_resource type="Script" path="res://scripts/stars.gd" id="4_stars"]
+[ext_resource type="Script" path="res://scripts/sky.gd" id="5_sky"]
+[ext_resource type="Script" path="res://scripts/rivals.gd" id="6_rivals"]
+[ext_resource type="PackedScene" path="res://objects/rival.tscn" id="7_rival"]
+[ext_resource type="Script" path="res://scripts/hmd_head.gd" id="8_hmd_head"]
+[ext_resource type="Script" path="res://scripts/hmd_stereo.gd" id="9_hmd_stereo"]
+[ext_resource type="PackedScene" path="res://sections/start.tscn" id="10_start"]
+[ext_resource type="PackedScene" path="res://sections/clouds_1.tscn" id="11_clouds_1"]
+[ext_resource type="PackedScene" path="res://sections/clouds_2.tscn" id="12_clouds_2"]
+[ext_resource type="PackedScene" path="res://sections/clouds_3.tscn" id="13_clouds_3"]
+[ext_resource type="PackedScene" path="res://sections/clouds_4.tscn" id="14_clouds_4"]
+[ext_resource type="PackedScene" path="res://sections/islands_1.tscn" id="15_islands_1"]
+[ext_resource type="PackedScene" path="res://sections/islands_2.tscn" id="16_islands_2"]
+[ext_resource type="PackedScene" path="res://sections/islands_3.tscn" id="17_islands_3"]
+[ext_resource type="PackedScene" path="res://sections/islands_4.tscn" id="18_islands_4"]
+[ext_resource type="PackedScene" path="res://sections/canyon_1.tscn" id="19_canyon_1"]
+[ext_resource type="PackedScene" path="res://sections/canyon_2.tscn" id="20_canyon_2"]
+[ext_resource type="PackedScene" path="res://sections/canyon_3.tscn" id="21_canyon_3"]
+[ext_resource type="PackedScene" path="res://sections/canyon_4.tscn" id="22_canyon_4"]
+[ext_resource type="PackedScene" path="res://sections/storm_1.tscn" id="23_storm_1"]
+[ext_resource type="PackedScene" path="res://sections/storm_2.tscn" id="24_storm_2"]
+[ext_resource type="PackedScene" path="res://sections/storm_3.tscn" id="25_storm_3"]
+
+[sub_resource type="ProceduralSkyMaterial" id="SkyMat"]
+sky_top_color = Color(0.22, 0.47, 0.92, 1)
+sky_horizon_color = Color(0.68, 0.82, 0.96, 1)
+ground_horizon_color = Color(0.68, 0.82, 0.96, 1)
+ground_bottom_color = Color(0.88, 0.91, 0.95, 1)
+sun_angle_max = 30.0
+
+[sub_resource type="Sky" id="Sky"]
+sky_material = SubResource("SkyMat")
+
+[sub_resource type="Environment" id="Env"]
+background_mode = 2
+sky = SubResource("Sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.62, 0.7, 0.82, 1)
+ambient_light_energy = 0.8
+fog_enabled = true
+fog_light_color = Color(0.74, 0.84, 0.96, 1)
+fog_density = 0.0022
+fog_sky_affect = 0.0
+
+[sub_resource type="StandardMaterial3D" id="Paint"]
+albedo_color = Color(0.2, 0.42, 0.85, 1)
+metallic = 0.35
+roughness = 0.4
+
+[sub_resource type="StandardMaterial3D" id="White"]
+albedo_color = Color(0.85, 0.87, 0.9, 1)
+metallic = 0.3
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="DarkMetal"]
+albedo_color = Color(0.07, 0.075, 0.09, 1)
+metallic = 0.3
+roughness = 0.6
+
+[sub_resource type="BoxMesh" id="Unit"]
+
+[sub_resource type="BoxMesh" id="DashMesh"]
+size = Vector3(1.5, 0.1, 0.42)
+
+[sub_resource type="CylinderMesh" id="NoseMesh"]
+top_radius = 0.0
+bottom_radius = 0.55
+height = 3.4
+radial_segments = 14
+rings = 1
+
+[sub_resource type="BoxMesh" id="Led"]
+size = Vector3(0.07, 0.02, 0.07)
+
+[sub_resource type="BoxMesh" id="Tip"]
+size = Vector3(0.12, 0.08, 0.3)
+
+[sub_resource type="BoxMesh" id="BarMesh"]
+size = Vector3(0.6, 0.012, 0.045)
+
+[sub_resource type="StandardMaterial3D" id="BarBackMat"]
+shading_mode = 0
+albedo_color = Color(0.06, 0.1, 0.16, 1)
+
+[sub_resource type="QuadMesh" id="FlashMesh"]
+size = Vector2(2, 2)
+
+[sub_resource type="StandardMaterial3D" id="FlashMat"]
+shading_mode = 0
+albedo_color = Color(1, 0.1, 0.05, 0)
+transparency = 1
+cull_mode = 2
+no_depth_test = true
+render_priority = 10
+
+[sub_resource type="QuadMesh" id="PanelMesh"]
+size = Vector2(4.4, 2.9)
+
+[sub_resource type="StandardMaterial3D" id="PanelMat"]
+shading_mode = 0
+albedo_color = Color(0.02, 0.05, 0.12, 0.8)
+transparency = 1
+
+[sub_resource type="SphereShape3D" id="ShipHit"]
+radius = 1.2
+
+[sub_resource type="StandardMaterial3D" id="TipLMat"]
+shading_mode = 0
+albedo_color = Color(1, 0.15, 0.1, 1)
+
+[sub_resource type="StandardMaterial3D" id="TipRMat"]
+shading_mode = 0
+albedo_color = Color(0.2, 1, 0.3, 1)
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_game")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+script = ExtResource("5_sky")
+environment = SubResource("Env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.7317, 0.6816, 0, -0.6816, 0.7317, 0, 0, 0)
+light_energy = 1.3
+light_color = Color(1, 0.97, 0.9, 1)
+
+[node name="Streaks" type="MultiMeshInstance3D" parent="."]
+script = ExtResource("4_stars")
+count = 220
+inner_radius = 6.0
+outer_radius = 90.0
+star_size = 0.04
+
+[node name="Track" type="Node3D" parent="."]
+script = ExtResource("3_track")
+start_section = ExtResource("10_start")
+cloud_sections = Array[PackedScene]([ExtResource("11_clouds_1"), ExtResource("12_clouds_2"), ExtResource("13_clouds_3"), ExtResource("14_clouds_4")])
+island_sections = Array[PackedScene]([ExtResource("15_islands_1"), ExtResource("16_islands_2"), ExtResource("17_islands_3"), ExtResource("18_islands_4")])
+canyon_sections = Array[PackedScene]([ExtResource("19_canyon_1"), ExtResource("20_canyon_2"), ExtResource("21_canyon_3"), ExtResource("22_canyon_4")])
+storm_sections = Array[PackedScene]([ExtResource("23_storm_1"), ExtResource("24_storm_2"), ExtResource("25_storm_3")])
+
+[node name="Rivals" type="Node3D" parent="."]
+script = ExtResource("6_rivals")
+rival_scene = ExtResource("7_rival")
+
+[node name="Ship" type="Node3D" parent="."]
+script = ExtResource("2_ship")
+
+[node name="Head" type="Node3D" parent="Ship"]
+script = ExtResource("8_hmd_head")
+
+[node name="Camera3D" type="Camera3D" parent="Ship/Head"]
+current = true
+fov = 80.0
+near = 0.05
+far = 1500.0
+
+[node name="Flash" type="MeshInstance3D" parent="Ship/Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.3)
+mesh = SubResource("FlashMesh")
+material_override = SubResource("FlashMat")
+
+[node name="Cockpit" type="Node3D" parent="Ship"]
+
+[node name="BowL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(-0.0303, -0.0334, 0.42, 0, 0.0271, 0.82, -0.0398, 0.0255, -0.32, -0.51, 0.01, -0.96)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="BowR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(-0.0303, 0.0334, -0.42, 0, 0.0271, 0.82, 0.0398, 0.0255, -0.32, 0.51, 0.01, -0.96)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="BowTop" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0, 0, 0.6, 0, 0.05, 0, -0.05, 0, 0, 0, 0.42, -1.12)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="RailL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0.0498, 0.0007, -0.12, 0, 0.0492, 0.28, 0.0039, -0.009, 1.52, -0.36, 0.56, -0.36)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="RailR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0.0498, -0.0007, 0.12, 0, 0.0492, 0.28, -0.0039, -0.009, 1.52, 0.36, 0.56, -0.36)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="Spine" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0.05, 0, 0, 0, 0.0488, 0.34, 0, -0.0109, 1.52, 0, 0.59, -0.36)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="SillL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0.0495, 0.0005, -0.18, 0, 0.0499, 0.1, 0.0069, -0.0038, 1.3, -0.81, -0.35, -0.15)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="SillR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(0.0495, -0.0005, 0.18, 0, 0.0499, 0.1, -0.0069, -0.0038, 1.3, 0.81, -0.35, -0.15)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="Hull" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(1.9, 0, 0, 0, 0.45, 0, 0, 0, 2.6, 0, -0.8, -0.6)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Paint")
+
+[node name="Nose" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(1, 0, 0, 0, 0, 0.75, 0, -1, 0, 0, -0.8, -3.6)
+mesh = SubResource("NoseMesh")
+surface_material_override/0 = SubResource("Paint")
+
+[node name="WingL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(3.5122, 0, -0.4718, 0, 0.07, 0, 1.1639, 0, 1.4239, -2.6, -0.9, -0.75)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("White")
+
+[node name="WingStripeL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(2.8477, 0, -0.0786, 0, 0.075, 0, 0.9437, 0, 0.2373, -2.8, -0.89, -1.12)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Paint")
+
+[node name="TipL" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -4.35, -0.9, -0.15)
+mesh = SubResource("Tip")
+material_override = SubResource("TipLMat")
+
+[node name="WingR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(3.5122, 0, 0.4718, 0, 0.07, 0, -1.1639, 0, 1.4239, 2.6, -0.9, -0.75)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("White")
+
+[node name="WingStripeR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(2.8477, 0, 0.0786, 0, 0.075, 0, -0.9437, 0, 0.2373, 2.8, -0.89, -1.12)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Paint")
+
+[node name="TipR" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.35, -0.9, -0.15)
+mesh = SubResource("Tip")
+material_override = SubResource("TipRMat")
+
+[node name="Dash" type="MeshInstance3D" parent="Ship/Cockpit"]
+transform = Transform3D(1, 0, 0, 0, 0.5592, -0.829, 0, 0.829, 0.5592, 0, -0.45, -0.76)
+mesh = SubResource("DashMesh")
+surface_material_override/0 = SubResource("DarkMetal")
+
+[node name="PlaceCap" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.056, -0.16)
+pixel_size = 0.0012
+text = "PLACE"
+font_size = 26
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="Place" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0.056, -0.075)
+pixel_size = 0.0012
+text = "6th / 6"
+font_size = 72
+outline_size = 0
+modulate = Color(1, 0.85, 0.4, 1)
+
+[node name="Speed" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, -0.52, 0.056, -0.1)
+pixel_size = 0.0012
+text = "0\nm/s"
+font_size = 44
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="HullCap" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.52, 0.056, -0.16)
+pixel_size = 0.0012
+text = "HULL"
+font_size = 26
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="Hull1" type="MeshInstance3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.42, 0.06, -0.07)
+mesh = SubResource("Led")
+
+[node name="Hull2" type="MeshInstance3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.52, 0.06, -0.07)
+mesh = SubResource("Led")
+
+[node name="Hull3" type="MeshInstance3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.62, 0.06, -0.07)
+mesh = SubResource("Led")
+
+[node name="BoostCap" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, -0.6, 0.056, 0.05)
+pixel_size = 0.0012
+text = "BOOST"
+font_size = 22
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="BoostBack" type="MeshInstance3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.13, 0.053, 0.05)
+mesh = SubResource("BarMesh")
+material_override = SubResource("BarBackMat")
+
+[node name="BoostPivot" type="Node3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.43, 0.06, 0.05)
+
+[node name="BoostBar" type="MeshInstance3D" parent="Ship/Cockpit/Dash/BoostPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0, 0)
+mesh = SubResource("BarMesh")
+
+[node name="ScoreCap" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.36, 0.056, 0.05)
+pixel_size = 0.0012
+text = "SCORE"
+font_size = 22
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="Score" type="Label3D" parent="Ship/Cockpit/Dash"]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0.58, 0.056, 0.05)
+pixel_size = 0.0012
+text = "0"
+font_size = 40
+outline_size = 0
+modulate = Color(0.55, 0.9, 1, 1)
+
+[node name="Crosshair" type="Label3D" parent="Ship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -30)
+pixel_size = 0.012
+text = "+"
+font_size = 64
+outline_size = 0
+modulate = Color(1, 1, 1, 0.7)
+
+[node name="PanelBack" type="MeshInstance3D" parent="Ship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, -5.02)
+mesh = SubResource("PanelMesh")
+material_override = SubResource("PanelMat")
+
+[node name="Panel" type="Label3D" parent="Ship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.35, -5)
+pixel_size = 0.0042
+text = "SKY RACE"
+font_size = 64
+outline_size = 8
+modulate = Color(0.9, 0.96, 1, 1)
+outline_modulate = Color(0, 0.03, 0.08, 1)
+
+[node name="Message" type="Label3D" parent="Ship"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.3, -7)
+visible = false
+pixel_size = 0.006
+text = ""
+font_size = 80
+outline_size = 10
+modulate = Color(1, 0.85, 0.4, 1)
+outline_modulate = Color(0.1, 0.04, 0, 1)
+
+[node name="Hitbox" type="Area3D" parent="Ship"]
+collision_layer = 0
+collision_mask = 10
+monitorable = false
+
+[node name="Shape" type="CollisionShape3D" parent="Ship/Hitbox"]
+shape = SubResource("ShipHit")
+
+[node name="HMDStereo" type="CanvasLayer" parent="."]
+script = ExtResource("9_hmd_stereo")
+source_camera = NodePath("../Ship/Head/Camera3D")

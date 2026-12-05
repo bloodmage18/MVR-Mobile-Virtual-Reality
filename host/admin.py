@@ -535,8 +535,14 @@ def build(ctx: Ctx):
             key = str(Path(str(target)).expanduser()).lower() if target else ""
             g["id"] = ids.get(key)
             g["running"] = g["id"] in live
-        builtin = [{"name": b["name"], "dir": b["dir"], "ok": (Path(b["dir"]) / "index.html").is_file(), "builtin": True,
-                    "id": ids.get(str(Path(b["dir"])).lower())} for b in games.BUILTIN]
+        builtin = []
+        for b in games.BUILTIN:
+            if b.get("exe"):                                   # a built-in laptop game (Sky Race's exe)
+                builtin.append({"name": b["name"], "exe": b["exe"], "ok": Path(b["exe"]).is_file(), "builtin": True,
+                                "id": ids.get(str(Path(b["exe"])).lower()), "running": ids.get(str(Path(b["exe"])).lower()) in live})
+            else:
+                builtin.append({"name": b["name"], "dir": b["dir"], "ok": (Path(b["dir"]) / "index.html").is_file(),
+                                "builtin": True, "id": ids.get(str(Path(b["dir"])).lower())})
         return JSONResponse({"games": lst, "builtin": builtin}, headers=nostore)
 
     @app.put("/api/library/games")

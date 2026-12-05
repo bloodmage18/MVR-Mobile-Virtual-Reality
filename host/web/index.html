@@ -824,6 +824,9 @@ function recenter(quiet) {
   state.pitchOffset = -yp.pitch;
   state.bodyYaw = 0;
   state.curYaw = 0; state.curPitch = 0;
+  // Home, the panels and the theater were placed where you looked when they opened: bring them back in front
+  // (before, a recenter only moved your view and they stayed off to the side)
+  try { launcher.yaw = 0; games.yaw = 0; gal.yaw = 0; theater.yaw = 0; prof.yaw = 0; } catch (_) {}
   if (!quiet) { hint("Recentered", 1200); if (state.mode === "vr" && !isCinema(state.proj)) { bar.yaw = 0; kb.yaw = kb.inVr ? 0 : kb.yaw; } }
 }
 
@@ -1022,7 +1025,9 @@ function volumeStep(d) {
   try { localStorage.setItem("vrb_volume", String(vol.v)); } catch (_) {}
   volumeApply();
   hudShow({title: (vol.v === 0 ? "🔇" : vol.v < 0.5 ? "🔉" : "🔊") + " Volume " + Math.round(vol.v * 100) + "%",
-           text: "LT = quieter   RT = louder", pct: vol.v * 100}, 1500);
+           // a web page can't change the phone's own volume: 100% here = the phone's volume setting
+           text: vol.v >= 1 && d > 0 ? "Max. For louder, turn up the phone's own volume." : "LT = quieter   RT = louder",
+           pct: vol.v * 100}, vol.v >= 1 && d > 0 ? 3000 : 1500);
 }
 function audioConnect() {
   if (!AUDIO.node) return;
@@ -1108,7 +1113,12 @@ function deskDecoder(desc) {
       }
       frame.close();
     },
-    error: (e) => { console.warn("desktop decoder:", e && e.message); desk.wait = true; },
+    error: (e) => {                    // a closed decoder never recovers: reconnect = a fresh one + a keyframe
+      console.warn("desktop decoder:", e && e.message);
+      desk.wait = true; desk.errs = (desk.errs || 0) + 1; desk.err = String((e && e.message) || "decoder error").slice(0, 80);
+      if (desk.errs === 3) hudShow({title: desk.game ? "Game" : "Desktop", text: "The phone can't decode the laptop's picture: " + desk.err}, 6000);
+      try { desk.ws && desk.ws.close(); } catch (_) {}
+    },
   });
   desk.dec.configure({codec: `avc1.${hex(desc[1])}${hex(desc[2])}${hex(desc[3])}`, description: desc,
                       optimizeForLatency: true});   // the browser uses the phone's hardware decoder when it has one
@@ -1120,7 +1130,7 @@ function desktopStart() {
     hudShow({title: "Desktop", text: "This phone's browser can't decode the desktop video (no WebCodecs)"}, 5000);
     send({t: "vr", action: "exit"}); return;
   }
-  desk.on = true; desk.frames = 0; desk.game = false;
+  desk.on = true; desk.frames = 0; desk.game = false; desk.errs = 0; desk.err = "";
   altPlaceholder("Desktop", "Connecting to the laptop's screen…");
   const open = () => {
     if (!desk.on) return;
@@ -1433,6 +1443,7 @@ function onVideoMsg(m) {
       if (kb.open && !kb.inVr) kbClose();
       if (gal.open) galHide();
       if (games.open) gamesHide();
+      if (launcher.open) launcherToggle(false);   // started from the desktop app while Home was open
       if (m.desktop) {
         screenH264Stop();
         desktopStart();
@@ -3575,6 +3586,8 @@ function sendPerf() {                              // every 5 s
   if (state.mode === "vr" && video.videoWidth) m.vres = video.videoWidth + "x" + video.videoHeight;
   if (pb.mode === "tx" && pb.tx) { m.txf = pb.tx.fetches || 0; m.txq = pb.tx.quota || 0; }
   if (state.mode === "screen" && !desk.on) m.scr = scrLive() ? "h264" : "jpeg";   // S1
+  if (desk.on) { m.desk = r((desk.frames - (perf.deskLast || 0)) / 5, 10); perf.deskLast = desk.frames; if (desk.err) m.desk_err = desk.err; }
+  else perf.deskLast = 0;
   if (state.mode === "vr") {
     m.pb = pb.mode;
     try {

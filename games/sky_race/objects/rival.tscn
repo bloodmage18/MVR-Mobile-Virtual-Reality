@@ -1,0 +1,117 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/rival.gd" id="1_rival"]
+
+[sub_resource type="CapsuleMesh" id="Fuselage"]
+radius = 0.42
+height = 4.2
+radial_segments = 12
+rings = 4
+
+[sub_resource type="BoxMesh" id="Unit"]
+
+[sub_resource type="StandardMaterial3D" id="Grey"]
+albedo_color = Color(0.82, 0.84, 0.88, 1)
+metallic = 0.3
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Glass"]
+albedo_color = Color(0.1, 0.16, 0.25, 1)
+metallic = 0.6
+roughness = 0.15
+
+[sub_resource type="SphereMesh" id="Glow"]
+radius = 0.3
+height = 0.6
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="GlowMat"]
+shading_mode = 0
+albedo_color = Color(1, 0.6, 0.25, 1)
+
+[sub_resource type="SphereMesh" id="Canopy"]
+radius = 0.35
+height = 0.7
+radial_segments = 10
+rings = 5
+
+[sub_resource type="StandardMaterial3D" id="SmokeMat"]
+albedo_color = Color(0.3, 0.3, 0.32, 1)
+roughness = 1.0
+
+[sub_resource type="SphereMesh" id="Puff"]
+radius = 0.5
+height = 1.0
+radial_segments = 6
+rings = 3
+material = SubResource("SmokeMat")
+
+[sub_resource type="BoxShape3D" id="Hit"]
+size = Vector3(5, 1.4, 4.4)
+
+[node name="Rival" type="Area3D"]
+collision_layer = 4
+collision_mask = 0
+monitoring = false
+script = ExtResource("1_rival")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Paint" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 0, -1, 0, 1, 0, 0, 0, 0)
+mesh = SubResource("Fuselage")
+
+[node name="Canopy" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0.8, 0, 0, 0, 0.7, 0, 0, 0, 1.6, 0, 0.3, -0.8)
+mesh = SubResource("Canopy")
+surface_material_override/0 = SubResource("Glass")
+
+[node name="WingL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(2.2545, 0, -0.3772, 0, 0.07, 0, 0.823, 0, 1.0333, -1.45, -0.1, 0.35)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Grey")
+
+[node name="TailplaneL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0.9211, 0, -0.2142, 0, 0.05, 0, 0.3894, 0, 0.5066, -0.6, 0.05, 1.8)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Grey")
+
+[node name="WingR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(2.2545, 0, 0.3772, 0, 0.07, 0, -0.823, 0, 1.0333, 1.45, -0.1, 0.35)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Grey")
+
+[node name="TailplaneR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0.9211, 0, 0.2142, 0, 0.05, 0, -0.3894, 0, 0.5066, 0.6, 0.05, 1.8)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Grey")
+
+[node name="Fin" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0.06, 0, 0, 0, 0.9004, 0.3045, 0, -0.435, 0.6303, 0, 0.55, 1.75)
+mesh = SubResource("Unit")
+surface_material_override/0 = SubResource("Grey")
+
+[node name="Engine" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 0.6, 0, 0, 2.15)
+mesh = SubResource("Glow")
+surface_material_override/0 = SubResource("GlowMat")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+shape = SubResource("Hit")
+
+[node name="Smoke" type="CPUParticles3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 2.2)
+emitting = false
+amount = 24
+lifetime = 1.2
+one_shot = true
+explosiveness = 0.0
+mesh = SubResource("Puff")
+direction = Vector3(0, 0, 1)
+spread = 25.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 6.0
+initial_velocity_max = 10.0
+scale_amount_min = 0.6
+scale_amount_max = 1.6

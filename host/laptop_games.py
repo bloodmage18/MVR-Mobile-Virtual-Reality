@@ -115,11 +115,32 @@ def find_window(g: dict, timeout: float = 45.0) -> int | None:
         fam = _family(p.pid) if p else set()
         wins = [w for w in _windows() if (pat.search(w[2]) if pat else w[1] in fam)]
         if wins:
-            return max(wins, key=lambda w: w[3])[0]
+            return _settled(max(wins, key=lambda w: w[3])[0])
         if p is not None and not alive(g["id"]) and not pat:
             return None
         time.sleep(0.5)
     return None
+
+
+def _size(hwnd) -> tuple[int, int]:
+    r = wt.RECT()
+    user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.right - r.left, r.bottom - r.top
+
+
+def _settled(hwnd: int, still: float = 1.0, longest: float = 6.0) -> int:
+    """Wait until the window has kept its size for `still` seconds (at most `longest`): the capture keeps the
+    size it starts with, so a game that resizes right after it opens showed up cropped or with a black strip."""
+    end = time.monotonic() + longest
+    last, since = _size(hwnd), time.monotonic()
+    while time.monotonic() < end and user32.IsWindow(hwnd):
+        time.sleep(0.2)
+        now = _size(hwnd)
+        if now != last:
+            last, since = now, time.monotonic()
+        elif time.monotonic() - since >= still:
+            break
+    return hwnd
 
 
 def window_ok(hwnd: int) -> bool:

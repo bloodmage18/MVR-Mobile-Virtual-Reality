@@ -7,6 +7,7 @@ the project folder first, so they work from anywhere.
 |---|---|
 | `sign_in.bat` | Opens the hidden browser's profile in a normal Brave window: sign in once, then close it (the server must not be running) |
 | `build_game.bat` | Exports the Godot school game for the phone into `data\game_build\` (needs Godot 4.7; edit the path at the top) |
+| `build_sky_race.bat` | Builds Sky Race twice: the web build for the phone (`data\sky_race_web\`) and `SkyRace.exe` for the laptop, streamed by MVR (`data\sky_race_exe\`) |
 | `phone_games_test.bat` | The older phone-rendered test scene and the game at `/game/` (port 8443, so not together with `start.bat`) |
 | `play_game.bat` | Runs the school game on the laptop without the Godot editor |
 | `start_hmd.bat` | Streams the running Godot game window to the phone over USB (`streaming\hmd_bridge.py`) |

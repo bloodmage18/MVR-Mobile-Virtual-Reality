@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="40%" r="75%">
+      <stop offset="0" stop-color="#1b1f4a"/>
+      <stop offset="1" stop-color="#05060f"/>
+    </radialGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#e8f1ff"/>
+      <stop offset="1" stop-color="#7d8db0"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="40" fill="url(#bg)"/>
+  <g stroke="#7fdcff" stroke-width="3" stroke-linecap="round" opacity="0.7">
+    <line x1="30" y1="40" x2="62" y2="62"/>
+    <line x1="226" y1="44" x2="196" y2="64"/>
+    <line x1="20" y1="150" x2="58" y2="148"/>
+    <line x1="236" y1="160" x2="200" y2="154"/>
+    <line x1="60" y1="222" x2="84" y2="196"/>
+    <line x1="200" y1="226" x2="176" y2="198"/>
+  </g>
+  <circle cx="196" cy="70" r="16" fill="#6b5bd6"/>
+  <path d="M128 52 L150 150 L206 186 L150 178 L140 198 L116 198 L106 178 L50 186 L106 150 Z" fill="url(#hull)"/>
+  <path d="M128 92 L138 138 L118 138 Z" fill="#3fb8ff"/>
+  <path d="M116 198 L128 236 L140 198 Z" fill="#ff8a3c"/>
+</svg>

@@ -1,0 +1,54 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/asteroid.gd" id="1_asteroid"]
+
+[sub_resource type="SphereMesh" id="Rock"]
+radius = 1.0
+height = 2.0
+radial_segments = 10
+rings = 6
+
+[sub_resource type="StandardMaterial3D" id="RockMat"]
+albedo_color = Color(0.52, 0.47, 0.42, 1)
+roughness = 1.0
+
+[sub_resource type="SphereShape3D" id="Hit"]
+radius = 0.85
+
+[sub_resource type="StandardMaterial3D" id="ChipMat"]
+shading_mode = 0
+albedo_color = Color(1, 0.7, 0.35, 1)
+
+[sub_resource type="BoxMesh" id="Chip"]
+size = Vector3(0.35, 0.35, 0.35)
+material = SubResource("ChipMat")
+
+[node name="Rock" type="Area3D"]
+collision_layer = 6
+collision_mask = 0
+monitoring = false
+script = ExtResource("1_asteroid")
+spin_speed = 0.25
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Mesh" type="MeshInstance3D" parent="Body"]
+mesh = SubResource("Rock")
+surface_material_override/0 = SubResource("RockMat")
+
+[node name="Shape" type="CollisionShape3D" parent="Body"]
+shape = SubResource("Hit")
+
+[node name="Burst" type="CPUParticles3D" parent="."]
+emitting = false
+amount = 28
+lifetime = 1.0
+one_shot = true
+explosiveness = 1.0
+local_coords = true
+mesh = SubResource("Chip")
+direction = Vector3(0, 0, 1)
+spread = 180.0
+gravity = Vector3(0, 0, 0)
+initial_velocity_min = 5.0
+initial_velocity_max = 16.0

@@ -1,6 +1,8 @@
 """Games planet (GM1): games the phone runs itself (Godot web exports and other WebGL pages).
 
-The list: the school game build (data/game_build, made by launchers/build_game.bat) when it exists, plus
+The list: the built-in games when they are built (the school game, data/game_build, made by
+launchers/build_game.bat; Sky Race, data/sky_race_web for the phone and data/sky_race_exe for the laptop, made by
+launchers/build_sky_race.bat), plus
 data/games.json (git-ignored, your own list):
 
     {"games": [{"name": "My game", "dir": "D:/Builds/my_game_web"},
@@ -24,7 +26,9 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CONFIG = REPO / "data" / "games.json"
 HMD_WEB_JS = REPO / "phone_games" / "game_web" / "hmd_web.js"    # always the newest phone bridge script
-BUILTIN = [{"name": "The School", "dir": str(REPO / "data" / "game_build")}]
+BUILTIN = [{"name": "The School", "dir": str(REPO / "data" / "game_build")},
+           {"name": "Sky Race", "dir": str(REPO / "data" / "sky_race_web")},
+           {"name": "Sky Race (laptop)", "exe": str(REPO / "data" / "sky_race_exe" / "SkyRace.exe")}]
 COVERS = ("cover.png", "cover.jpg", "cover.jpeg", "cover.webp", "index.png", "index.icon.png")
 
 

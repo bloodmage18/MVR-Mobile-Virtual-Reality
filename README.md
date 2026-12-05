@@ -11,7 +11,7 @@ In the headset you get:
 - **Theater**: a cinema room with "Now showing" and continue watching.
 - **Gallery**: photos and videos from laptop folders or the phone itself (MKV, HEVC, AC3 converted on the fly).
 - **Desktop**: the laptop screen in the headset.
-- **Games**: phone-run web games (the Godot school game) and laptop games streamed by their window.
+- **Games**: phone-run web games (the Godot school game, Sky Race) and laptop games streamed by their window (Sky Race's laptop build).
 
 The phone shows a web page (WebGL2), so nothing is installed on it. An Xbox controller, plugged into the laptop
 or the phone, drives everything.
@@ -41,6 +41,7 @@ profiles, library (Gallery folders, games, Continue Watching), settings and logs
 | [`host/`](host/) | The laptop server (`server.py` and helpers: browser control, video finding, gallery, theater, games, subtitles) and the phone page (`web/index.html`) |
 | [`phone_games/`](phone_games/) | The phone-side game bridge (`game_web/hmd_web.js`: head tracking + controller for web games), the controller relay, and the older phone-rendered test scene |
 | [`games/school/`](games/school/) | The Godot 4.7 school horror game (built for the phone with `launchers\build_game.bat`) |
+| [`games/sky_race/`](games/sky_race/) | Sky Race, an endless race through the sky against rival jets (Godot 4.7; a phone build and a laptop build, `launchers\build_sky_race.bat`) |
 | [`streaming/`](streaming/) | The laptop-rendered path: stream a Godot game window to the phone over USB or Wi-Fi (`hmd_bridge.py`) |
 | [`common/`](common/) | Shared by the servers: certificates (`certs.py`), video encoder detection (`encoders.py`), zero-copy capture (`qsv_capture.py`) |
 | [`launchers/`](launchers/) | The other start scripts (sign-in, game build, streaming, phone test) |
