@@ -361,8 +361,8 @@ def build(ctx: Ctx):
 
             import segno
             buf = io.BytesIO()
-            segno.make(url, error="m").save(buf, kind="svg", scale=6, border=2, dark="#0b0e16", light="#ffffff",
-                                            xmldecl=False)
+            segno.make(url, error="m").save(buf, kind="svg", scale=1, border=2, dark="#0b0e16", light="#ffffff",
+                                            xmldecl=False, omitsize=True)     # viewBox only: scales to its box
             svg = buf.getvalue().decode("utf-8")
         return JSONResponse({"code": c["code"], "left": int(c["until"] - time.monotonic()), "url": url,
                              "base": ctx.bases[0] if ctx.bases else "", "qr": svg})

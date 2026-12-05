@@ -536,6 +536,52 @@ details.adv[open] summary .i{transform:rotate(90deg)}
 .stopped h1{font:650 30px var(--font-d);margin:0 0 6px}
 .conn{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:95;display:none}
 .conn.on{display:flex}
+/* pairing: the Cockpit headset, QR in the left eye, code in the right */
+.pairhmd{cursor:default;width:min(700px,100%);margin:0 auto}
+.pairhmd:hover{transform:none}
+.pairhmd .lens{background:radial-gradient(circle at 50% 45%,#16205a,#05071a 75%)}
+.pairhmd .lens::after{background:radial-gradient(closest-side,transparent 86%,rgba(0,0,0,.75))}
+.lens-in{position:absolute;inset:0;display:grid;place-items:center;text-align:center;z-index:2;padding:0 10%}
+.lens-in > div{width:100%}
+.lens-qr{width:66%;margin:0 auto;aspect-ratio:1;background:#fff;border-radius:12px;padding:3%;box-shadow:0 0 0 3px rgba(95,227,255,.35),0 0 40px rgba(95,227,255,.35)}
+.lens-qr svg{display:block;width:100%;height:100%;shape-rendering:crispEdges}
+.lens-cap{font:700 10.5px var(--font);letter-spacing:.14em;text-transform:uppercase;color:var(--accent-2);margin-bottom:8px}
+.lens-cap.under{margin:10px 0 0}
+.lcode{display:flex;gap:5px;justify-content:center;font:650 clamp(20px,3.2vw,30px)/1 var(--font-d);font-variant-numeric:tabular-nums}
+.lcode span{width:1.25em;height:1.6em;display:grid;place-items:center;border-radius:9px;background:rgba(255,255,255,.07);border:1px solid var(--line-2)}
+.lcode .gap{width:.35em;background:none;border:0}
+.lens-sub{font-size:12px;color:var(--muted);margin-top:10px;line-height:1.5}
+.lens-sub .url{font-size:12px}
+.lens-ok{width:46%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#c8ffe9,#2fd39a 55%,#0b5642);box-shadow:0 0 50px rgba(47,211,154,.55);color:#053b2c}
+.lens-ok svg{width:46%;height:46%;stroke-width:2.6}
+.pairhmd.joined{box-shadow:inset 0 2px 0 rgba(255,255,255,.09),0 0 0 1px rgba(79,227,160,.6),0 30px 80px rgba(0,0,0,.55),0 0 90px rgba(47,211,154,.3)}
+.pair-steps{display:flex;justify-content:center;gap:var(--s4);flex-wrap:wrap;margin-top:var(--s4);color:var(--muted);font-size:13px}
+.pair-steps span{display:inline-flex;align-items:center;gap:8px}
+.pair-steps .n{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:rgba(149,131,255,.2);color:#d6cfff;font-weight:700;font-size:11.5px}
+/* "put the phone in": the phone slides into the headset and powers on */
+.ins{display:block;width:min(620px,92vw);margin:0 auto var(--s3);overflow:visible}
+.ins .ins-phone{transform:translateY(-250px);opacity:0}
+.ins.play .ins-phone{animation:insSlide 1.4s .3s cubic-bezier(.2,.8,.2,1) forwards}
+.ins .ins-wave{opacity:0;transform-origin:320px 225px;transform-box:view-box}
+.ins.play .ins-wave{animation:insWave .8s 1.55s ease-out forwards}
+.ins .ins-flash,.ins .ins-logo,.ins .ins-on{opacity:0}
+.ins.play .ins-flash{animation:insFlash .5s 1.9s ease-out forwards}
+.ins.play .ins-logo{animation:insLogo 1.2s 2.05s ease forwards}
+.ins.play .ins-on{animation:insOn .8s 3.1s ease forwards}
+.ins .ins-led{fill:#3a4060}
+.ins.play .ins-led{animation:insLed .4s 3.2s forwards}
+.ins .ins-glow{opacity:0}
+.ins.play .ins-glow{animation:insOn 1s 3.2s ease forwards}
+.ins.play .ins-planet{animation:insBob 3s 3.2s ease-in-out infinite}
+@keyframes insSlide{0%{transform:translateY(-250px);opacity:0}12%{opacity:1}72%{transform:translateY(7px);opacity:1}86%{transform:translateY(-2px)}100%{transform:none;opacity:1}}
+@keyframes insWave{0%{opacity:.8;transform:scale(.6)}100%{opacity:0;transform:scale(1.5)}}
+@keyframes insFlash{0%{opacity:0}30%{opacity:1}100%{opacity:0}}
+@keyframes insLogo{0%{opacity:0}25%,70%{opacity:1}100%{opacity:0}}
+@keyframes insOn{to{opacity:1}}
+@keyframes insLed{to{fill:#4fe3a0}}
+@keyframes insBob{50%{transform:translateY(-3px)}}
+.ins-state{display:inline-flex;align-items:center;gap:8px;margin-bottom:var(--s4)}
+
 body.setup-on .stage,body.setup-on .top,body.setup-on .panel{opacity:0;visibility:hidden;transition:opacity .4s}
 .stage,.top{transition:opacity .5s}
 </style>
@@ -1327,16 +1373,19 @@ async function startPair() {
 function pairHTML() {
   const p = S.pair || {};
   const left = Math.max(0, Math.round(((p.until || 0) - Date.now()) / 1000));
-  const code = String(p.code || "------");
-  return `<div class="pair"><div class="qr-planet ${p.joined ? "joined" : ""}"><span class="ring"></span><div class="qr">${p.joined ? `<div style="color:#0b5642">${ic("check")}</div>` : (p.qr || "")}</div></div>
-    <div>${p.joined ? `<div class="eyebrow" style="color:var(--ok)">Paired</div><h2 style="margin:4px 0 6px">${esc(p.joined)} is paired</h2><p class="muted">It can connect to this laptop from now on.</p>`
-      : `<div class="eyebrow">Pair a phone</div><ol class="steps-l" style="margin:10px 0 16px">
-        <li><span class="n">1</span><div>Put the phone on the <b>same Wi-Fi</b> as this laptop.</div></li>
-        <li><span class="n">2</span><div>Scan the code with the phone's camera, or open <span class="url">${esc((p.base || "").replace(/^https?:\/\//, ""))}/pair</span></div></li>
-        <li><span class="n">3</span><div>Type this code if it asks:</div></li></ol>
-      <div class="code" aria-label="Code ${esc(code)}">${code.slice(0, 3).split("").map((c) => `<span>${esc(c)}</span>`).join("")}<span class="gap"></span>${code.slice(3).split("").map((c) => `<span>${esc(c)}</span>`).join("")}</div>
-      <div class="row faint" style="margin-top:10px;font-size:12.5px">${ic("clock")} <span id="pairLeft">${left ? `Works for ${fmt(left)}` : "This code has run out"}</span>
-        <button class="btn ghost sm" data-m="newcode">New code</button></div>`}</div></div>`;
+  const code = String(p.code || "------"), addr = (p.base || "").replace(/^https?:\/\//, "") + "/pair";
+  const digits = (str) => str.split("").map((c) => `<span>${esc(c)}</span>`).join("");
+  const L = p.joined ? `<div class="lens-in"><div class="lens-ok">${ic("check")}</div></div>`
+    : `<div class="lens-in"><div><div class="lens-cap">Scan with the phone</div><div class="lens-qr">${p.qr || ""}</div></div></div>`;
+  const R = p.joined ? `<div class="lens-in"><div><div class="lens-cap" style="color:var(--ok)">Paired</div>
+        <div style="font:650 20px var(--font-d)">${esc(p.joined)}</div><div class="lens-sub">It connects by itself from now on.</div></div></div>`
+    : `<div class="lens-in"><div><div class="lens-cap">Or type this code</div>
+        <div class="lcode" aria-label="Code ${esc(code)}">${digits(code.slice(0, 3))}<span class="gap"></span>${digits(code.slice(3))}</div>
+        <div class="lens-sub">at <span class="url">${esc(addr)}</span><br><span id="pairLeft">${left ? `Works for ${fmt(left)}` : "This code has run out"}</span>
+          · <button class="btn ghost sm" data-m="newcode" style="height:22px;padding:0 6px;color:var(--accent-2)">New code</button></div></div></div>`;
+  return `<div class="hmd pairhmd ${p.joined ? "joined" : ""}"><span class="strap l"></span><span class="strap r"></span>
+      <div class="lens l">${L}</div><div class="lens r">${R}</div><span class="nose"></span></div>
+    ${p.joined ? "" : `<div class="pair-steps"><span><span class="n">1</span>Same Wi-Fi as this laptop</span><span><span class="n">2</span>Point the phone's camera at the left eye</span><span><span class="n">3</span>Or open the address and type the code</span></div>`}`;
 }
 function pollPair(onJoin) {
   clearInterval(pairTimer);
@@ -1380,7 +1429,7 @@ async function goStep(step) {
     await loadPhones();
     try { await startPair(); } catch (e) {}
     const draw = () => { el.innerHTML = setupDots(1) + `<div class="sstep"><h2>Connect your phone</h2><p class="lead">Pair it once; after that it connects by itself.</p>
-        <div class="setup-card" style="display:block">${pairHTML()}</div>
+        ${pairHTML()}
         <div class="setup-actions"><button class="btn ghost" data-s="welcome">${ic("left")} Back</button><button class="btn ${S.pair && S.pair.joined ? "pri" : ""} lg" data-s="profile">${S.pair && S.pair.joined ? "Next" : "I'll do this later"} ${ic("right")}</button></div></div>`;
       const nc = $('[data-m="newcode"]', el); if (nc) nc.onclick = async () => { await startPair(); draw(); }; };
     draw();
@@ -1401,13 +1450,50 @@ async function goStep(step) {
     };
   } else if (step === "ready") {
     el.innerHTML = setupDots(3) + `<div class="sstep"><h2>Put the phone in your headset</h2>
-      <svg class="headset-ill" viewBox="0 0 420 220" aria-hidden="true"><defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3170"/><stop offset="1" stop-color="#11143a"/></linearGradient></defs>
-        <rect x="70" y="80" width="280" height="120" rx="46" fill="url(#hs)" stroke="rgba(150,160,255,.35)"/><circle cx="160" cy="140" r="34" fill="#04050d"/><circle cx="260" cy="140" r="34" fill="#04050d"/>
-        <path d="M190 200 Q210 168 230 200" fill="#04050d"/><g class="ph-slide"><rect x="105" y="58" width="210" height="34" rx="10" fill="#0b0d1e" stroke="#5fe3ff"/><rect x="113" y="64" width="194" height="22" rx="5" fill="#1d2b6a"/></g></svg>
-      <p class="lead">Open MVR on the phone, slide it in, and put the headset on. ${connected() ? "<b style='color:var(--ok)'>The headset is connected.</b>" : ""}</p>
+      ${insertSVG()}
+      <div><span class="chip ${connected() ? "ok" : ""} ins-state" id="insState">${connected() ? ic("check") + " The headset is connected" : ic("clock") + " Waiting for the phone…"}</span></div>
+      <p class="lead">Open MVR on the phone, slide it into the headset and put it on.
+        <button class="btn ghost sm" data-s="replay" style="height:24px">${ic("refresh")} Replay</button></p>
       <div class="tips"><div>${ic("gamepad")} Xbox controller on the laptop, or tilt to look</div><div>${ic("home")} Home: the planets</div><div>${ic("recenter")} Look ahead and press Recentre</div></div>
       <div class="setup-actions"><button class="btn ghost" data-s="profile">${ic("left")} Back</button><button class="btn pri lg" data-s="done">Start ${ic("right")}</button></div></div>`;
   }
+}
+function insertSVG() {
+  // front view: straps, body, the slot; a phone (landscape) slides in, clicks, the screen powers on (logo, then the
+  // side-by-side Home planets), the light turns green and the headset glows
+  const half = (x0) => {
+    let b = `<rect x="${x0}" y="170" width="164" height="110" fill="#04061a"/>`;
+    for (let k = 0; k < 14; k++) b += `<circle cx="${x0 + (k * 37) % 160 + 3}" cy="${172 + (k * 23) % 104}" r="${k % 4 ? .8 : 1.3}" fill="#fff" opacity=".6"/>`;
+    [["#ff6a4d", 30, 232, 11], ["#3d8bff", 62, 244, 9], ["#b06bff", 98, 248, 13], ["#2fd39a", 136, 240, 9]].forEach(([c, x, y, r]) =>
+      b += `<circle class="ins-planet" cx="${x0 + x}" cy="${y}" r="${r}" fill="${c}"/>`);
+    b += `<text x="${x0 + 82}" y="200" fill="#fff" font-size="11" font-weight="600" text-anchor="middle" font-family="Segoe UI,sans-serif">Where to?</text>`;
+    return b;
+  };
+  return `<svg class="ins play" viewBox="0 0 640 380" aria-hidden="true">
+    <defs><linearGradient id="insBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3274"/><stop offset="1" stop-color="#0c0f2c"/></linearGradient>
+      <radialGradient id="insG"><stop offset="0" stop-color="#5fe3ff" stop-opacity=".45"/><stop offset="1" stop-color="#5fe3ff" stop-opacity="0"/></radialGradient>
+      <clipPath id="insClip"><rect x="140" y="-300" width="360" height="590"/></clipPath>
+      <clipPath id="insScr"><rect x="152" y="170" width="336" height="110" rx="10"/></clipPath></defs>
+    <ellipse class="ins-glow" cx="320" cy="230" rx="300" ry="170" fill="url(#insG)"/>
+    <rect x="40" y="188" width="70" height="80" rx="30" fill="#151a46"/><rect x="530" y="188" width="70" height="80" rx="30" fill="#151a46"/>
+    <rect x="90" y="120" width="460" height="230" rx="84" fill="url(#insBody)" stroke="rgba(150,160,255,.35)" stroke-width="2"/>
+    <rect x="128" y="150" width="384" height="152" rx="34" fill="#04050d" stroke="#2a3170" stroke-width="2"/>
+    <g clip-path="url(#insClip)"><g class="ins-phone">
+      <rect x="140" y="160" width="360" height="130" rx="22" fill="#0b0d1e" stroke="#4a54a0" stroke-width="3"/>
+      <rect x="152" y="170" width="336" height="110" rx="10" fill="#010208"/>
+      <g clip-path="url(#insScr)">
+        <g class="ins-on">${half(152)}${half(324)}<rect x="318" y="170" width="6" height="110" fill="#000"/></g>
+        <g class="ins-logo"><rect x="152" y="170" width="336" height="110" fill="#05061a"/>
+          <circle cx="306" cy="218" r="13" fill="none" stroke="#5fe3ff" stroke-width="3"/><circle cx="334" cy="218" r="13" fill="none" stroke="#9583ff" stroke-width="3"/>
+          <text x="320" y="258" fill="#e8ebff" font-size="14" font-weight="700" text-anchor="middle" letter-spacing="3" font-family="Segoe UI,sans-serif">MVR</text></g>
+        <rect class="ins-flash" x="152" y="170" width="336" height="110" fill="#bfeaff"/>
+      </g>
+      <circle cx="146" cy="225" r="2.5" fill="#2a3170"/></g></g>
+    <rect x="128" y="290" width="384" height="12" rx="6" fill="#04050d"/>
+    <ellipse class="ins-wave" cx="320" cy="225" rx="200" ry="80" fill="none" stroke="#5fe3ff" stroke-width="2"/>
+    <path d="M276 350 Q320 296 364 350 Z" fill="#04050d"/>
+    <circle class="ins-led" cx="320" cy="326" r="5"/>
+  </svg>`;
 }
 function finishSetup() {
   store.set("mvr_setup_v2", "1");
@@ -1416,7 +1502,8 @@ function finishSetup() {
   warpTarget = 1; setTimeout(() => warpTarget = 0, 700);
   $("#scene").classList.add("arrive"); renderOrbit(); setTimeout(() => $("#scene").classList.remove("arrive"), 1600);
 }
-$("#setup").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (!b) return; const s = b.dataset.s; if (s === "skip" || s === "done") finishSetup(); else goStep(s); });
+$("#setup").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (!b) return; const s = b.dataset.s; if (s === "skip" || s === "done") finishSetup(); else if (s === "replay") replayInsert(); else goStep(s); });
+function replayInsert() { const v = $("#setup .ins"); if (!v) return; v.classList.remove("play"); void v.getBoundingClientRect(); v.classList.add("play"); }
 
 /* ============ actions ============ */
 function refreshAll() { renderWho(); renderCapsule(); if (!S.area) renderOrbit(); else { renderHub(true); renderArea(true); } }
@@ -1510,6 +1597,7 @@ function connect() {
     const sig = [connected(), cur && cur.id, (was && was.profile && was.profile.id)].join("|");
     if (sig !== lastSig) { lastSig = sig; if (!S.libFor || (cur && !S.area)) S.libFor = cur ? cur.id : S.libFor; renderWho(); loadLibrary().then(() => updatePlanets()); loadPhones().then(() => updatePlanets()); }
     renderCapsule();
+    const is = $("#insState"); if (is) { is.className = "chip ins-state " + (connected() ? "ok" : ""); is.innerHTML = connected() ? ic("check") + " The headset is connected" : ic("clock") + " Waiting for the phone…"; }
     if ($("#hcard").classList.contains("open")) renderHCard();
     if (!S.area) { renderHub(); updatePlanets(); renderFooter(); } else renderArea();
   };
