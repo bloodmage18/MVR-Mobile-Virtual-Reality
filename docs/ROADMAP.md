@@ -55,8 +55,13 @@ Later rounds: split `host/server.py` (~4 600 lines) and the phone page (~5 100 l
 headset (remembered per phone with a token), optional 4-digit PINs (salted hash, 5 tries then a 1-minute lock),
 add / edit / delete from the headset by admin profiles, player settings / Continue Watching / Gallery favourites
 per profile, Home X = switch. Tested on the headless test phone; not yet on the real phones.
-Next: **P2** phone pairing (device keys, QR + code, revoke), **P3** separate Brave sign-ins per profile, Gallery
-folders and games per profile.
+
+**P2 done 2026-12-05:** phone pairing. Each phone gets its own key (`host/devices.py`, `data/devices.json`, hashes
+only); the laptop window's "Pair a phone" shows a QR code + 6-digit code (5 minutes, one phone); `/pair` on the
+phone; a Phones list with Revoke (disconnects at once); links in messages carry each phone's own key (the server's
+per-run internal key is swapped out per phone); the old shared key stays as "Old shared key" until revoked.
+Tested with a headless phone and the real laptop window; not yet on the real phones.
+Next: **P3** separate Brave sign-ins per profile, Gallery folders and games per profile.
 
 - Profiles on the laptop (`name`, `avatar`/colour, `admin` or restricted, optional PIN), stored in a git-ignored file.
 - Per profile: settings now in the phone's browser storage (volume, subtitles, lens, quality memory), Continue Watching, Gallery folders, allowed games, and its own Brave profile (separate sign-ins).

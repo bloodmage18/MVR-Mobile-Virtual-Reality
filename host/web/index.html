@@ -887,7 +887,7 @@ function connectWs() {
     state.link = wsRefused ? "cannot connect" : "reconnecting";
     if (!state.frameSeen || state.mode === "browser")
       drawPlaceholder(wsRefused ? "Cannot reach the laptop" : "Reconnecting…",
-                      wsRefused ? "Is server.py running? Open the full address it printed (with ?k=)." : "");
+                      wsRefused ? "Is MVR running on the laptop? New phone, or this one was revoked: open /pair on the laptop's address." : "");
     phText = "";
     if (state.mode === "screen") setMode("browser");
     setTimeout(connectWs, Math.min(8000, 1000 * wsFails));

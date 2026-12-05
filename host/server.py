@@ -800,9 +800,14 @@ class CDP:
 
 
 # ================================================================ phone connections
+MEDIA_KEY = ""                                    # P2: the server's internal key, put in links it sends (see Client.text)
+
+
 class Client:
     def __init__(self, ws) -> None:
         self.ws = ws
+        self.key = ws.query_params.get("k") or ""       # P2: this phone's own key (devices.py)
+        self.device = "?"
         self.lock = asyncio.Lock()
         self.frame: bytes | None = None
         self.ev = asyncio.Event()
@@ -817,8 +822,11 @@ class Client:
         if not self.alive:
             return
         try:
+            s = json.dumps(obj)
+            if MEDIA_KEY and self.key and MEDIA_KEY in s:   # media / subtitle links: this phone's own key
+                s = s.replace(MEDIA_KEY, self.key)
             async with self.lock:
-                await asyncio.wait_for(self.ws.send_text(json.dumps(obj)), 10)
+                await asyncio.wait_for(self.ws.send_text(s), 10)
         except Exception:
             self.alive = False
             self.ev.set()
@@ -2204,6 +2212,19 @@ class VRBrowser:
         if msg != self.sent_tabs:
             self.sent_tabs = msg
             asyncio.create_task(self.broadcast(msg))
+
+    async def revoke_device(self, dev_id: str) -> None:
+        """P2: forget a paired phone and close its connection (its links stop working too)."""
+        import devices
+        dev = devices.revoke(dev_id)
+        if dev is None:
+            return
+        log(f"[pair] revoked {dev['name']!r}")
+        for c in list(self.clients):
+            if devices.hash_of(c.key) == dev.get("hash"):
+                c.alive = False
+                with contextlib.suppress(Exception):
+                    await c.ws.close(code=1008)
 
     async def broadcast(self, msg: dict) -> None:
         for c in list(self.clients):
@@ -3712,7 +3733,12 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
     key_b = vb.token.encode()
 
     def key_ok(k: str | None) -> bool:
-        return bool(k) and hmac.compare_digest(k.encode("utf-8", "replace"), key_b)
+        if not k:
+            return False
+        if hmac.compare_digest(k.encode("utf-8", "replace"), key_b):
+            return True
+        import devices
+        return devices.check(k) is not None
 
     nostore = {"Cache-Control": "no-store"}
 
@@ -3729,6 +3755,36 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         ip = request.client.host if request.client else "?"
         log(f"[web] page loaded by {ip} ({request.headers.get('user-agent', '')[:80]})")
         return Response(page.read_bytes(), media_type="text/html; charset=utf-8", headers=nostore)
+
+    pair_tries: dict[str, list] = {}               # ip -> [count, window start]
+
+    @app.get("/pair")
+    async def pair_page():
+        return HTMLResponse(PAIR_HTML, headers=nostore)
+
+    @app.post("/pair/claim")
+    async def pair_claim(request: Request):
+        import devices
+        origin, host = request.headers.get("origin"), request.headers.get("host", "")
+        if origin and origin != f"https://{host}":
+            return JSONResponse({"ok": False, "why": "wrong origin"}, status_code=403)
+        ip = request.client.host if request.client else "?"
+        t = pair_tries.setdefault(ip, [0, time.monotonic()])
+        if time.monotonic() - t[1] > 300:
+            t[0], t[1] = 0, time.monotonic()
+        t[0] += 1
+        if t[0] > 12:
+            return JSONResponse({"ok": False, "why": "Too many tries: wait 5 minutes."}, status_code=429)
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+        key, why = devices.claim(body.get("code"), body.get("name"), request.headers.get("user-agent", ""))
+        if not key:
+            return JSONResponse({"ok": False, "why": why})
+        dev = devices.check(key)
+        log(f"[pair] new phone {dev['name'] if dev else '?'!r} from {ip}")
+        return JSONResponse({"ok": True, "url": f"/?k={key}", "name": dev["name"] if dev else ""})
 
     @app.get("/ca.crt")
     async def ca_crt():
@@ -3875,7 +3931,10 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             return
         await ws.accept()
         c = Client(ws)
-        log(f"[ws] phone connected {c.ip}")
+        import devices
+        dev = devices.check(c.key)
+        c.device = dev["name"] if dev else "?"
+        log(f"[ws] phone connected {c.ip} ({c.device})")
         tasks = [asyncio.create_task(c.frame_loop()), asyncio.create_task(c.pad_loop())]
         await vb.add_client(c)
         try:
@@ -4489,16 +4548,50 @@ def login_mode() -> int:
 
 
 # ================================================================ main
-def print_banner(urls: list[str]) -> None:
+PAIR_HTML = r"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Pair this phone</title>
+<style>body{margin:0;background:#0b0e16;color:#e6ecf5;font:17px system-ui,sans-serif;padding:24px;max-width:520px}
+h1{font-size:26px}input,button{font:inherit;width:100%;box-sizing:border-box;margin:6px 0 14px;padding:14px;border-radius:12px;
+border:1px solid #2b3b5c;background:#121826;color:#fff}#code{font-size:30px;letter-spacing:8px;text-align:center}
+button{background:#2f81f7;border:0;font-weight:700}#msg{color:#ffb4a8;min-height:24px}.dim{color:#8a96ad;font-size:15px}</style>
+</head><body><h1>Pair this phone with MVR</h1>
+<p class="dim">The 6-digit code is shown on the laptop ("Pair a phone" in its small window, or the start-up text).</p>
+<label>Code<input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></label>
+<label>Name for this phone<input id="name" maxlength="30"></label>
+<button id="go">Pair</button><div id="msg"></div>
+<p class="dim">After pairing this page opens your own MVR address. Save that one (bookmark, or Add to Home Screen
+again): it is this phone's key. Don't share it.</p>
+<script>
+const q = new URLSearchParams(location.search), $ = (i) => document.getElementById(i);
+if (q.get("c")) $("code").value = q.get("c");
+const ua = navigator.userAgent;
+$("name").value = /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? ((ua.match(/Android[^;]*;\s*([^;)]+)/) || [])[1] || "Android phone").replace(/Build.*/, "").trim() : "Phone";
+$("go").onclick = async () => {
+  $("msg").textContent = "Pairing…";
+  try {
+    const r = await fetch("/pair/claim", {method: "POST", headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify({code: $("code").value, name: $("name").value})});
+    const j = await r.json();
+    if (j.ok) { $("msg").textContent = "Paired as " + j.name; location.replace(j.url); }
+    else $("msg").textContent = j.why || "Not paired";
+  } catch (e) { $("msg").textContent = "Could not reach the laptop"; }
+};
+</script></body></html>"""
+
+
+def print_banner(urls: list[str], bases: list[str] | None = None, code: str = "") -> None:
     line = "=" * 70
     print(line)
     print("  VR BROWSER TEST   (hidden Brave -> phone headset)" if not HEADLESS else
           "  VR BROWSER TEST   (headless Brave -> phone headset)")
     print(line)
-    if not urls:
+    if not bases:
         print("  !! No Wi-Fi IPv4 found. Is the laptop on Wi-Fi? Try --ip 192.168.x.y")
+    if bases and code:
+        print(f"  PAIR A PHONE:  open {bases[0]}/pair  and enter the code  {code[:3]} {code[3:]}")
+        print("                 (valid 5 minutes; 'Pair a phone' in the laptop window shows a QR code and new codes)")
     for i, u in enumerate(urls):
-        print(("  OPEN ON THE PHONE:  " if i == 0 else "  or:                ") + u)
+        print(("  OLD SHARED ADDRESS (works until you revoke 'Old shared key'):\n  " if i == 0 else "  or:  ") + u)
     if urls:
         try:
             import qrcode
@@ -4539,7 +4632,10 @@ async def main_async(args) -> int:
         return 1
     ips = [args.ip] if args.ip else ph.detect_ips()
     ph.ensure_cert(ips)
-    token = load_token(ph.CERT_DIR)
+    global MEDIA_KEY
+    import devices
+    token = MEDIA_KEY = secrets.token_urlsafe(18)  # P2: internal, per run (phones get links with their own key)
+    legacy = devices.legacy_key()
     lock_dir(PROFILE)
     lock_dir(CACHE)
     # left-over cookie / info files from a crash
@@ -4564,8 +4660,9 @@ async def main_async(args) -> int:
     await vb.start()
     import pad_relay
     pad_relay.start()
-    urls = [f"https://{ip}:{args.port}/?k={token}" for ip in ips]
-    print_banner(urls)
+    urls = [f"https://{ip}:{args.port}/?k={legacy}" for ip in ips] if legacy else []
+    bases = [f"https://{ip}:{args.port}" for ip in ips]
+    print_banner(urls, bases, devices.new_code()["code"])
     if not args.no_keyboard:
         import typing_window
         loop = asyncio.get_running_loop()
@@ -4584,7 +4681,7 @@ async def main_async(args) -> int:
 
         typing_window.start(loop, typing_window.Actions(
             type_text=vb.type_text, go=go, back=back, home=home, play_vr=vb.manual_trigger,
-            status=vb.status_line, new_window=new_window))
+            status=vb.status_line, new_window=new_window, pair_bases=bases, revoke=vb.revoke_device))
     server = uvicorn.Server(uvicorn.Config(build_app(vb, ph), host=args.bind, port=args.port, log_level="warning",
                                            access_log=False, ws="websockets",
                                            ssl_certfile=str(ph.CERT_FILE), ssl_keyfile=str(ph.KEY_FILE)))
