@@ -227,3 +227,40 @@ What happens on a machine without this laptop's Intel + NVIDIA pair:
 | Probe "finds" NVENC but it fails on the stream | NVENC → x264 automatically | first picture 1.4 s; next connection skips NVENC (0.6 s) | – |
 
 Media Foundation on the CPU-copy path runs slower than Quick Sync zero-copy (40–46 fps vs 55–60) and uses more CPU, but still less than x264 here. On machines with NVIDIA or AMD, NVENC/AMF are tried first.
+
+## Screen mode as H.264: built (S1, 2026-12-05) [TEST]
+
+**How it works:**
+- The phone opens `/ws/screen` when the server puts it in screen mode (not for Desktop/Games, which already stream H.264).
+- The server finds the tab's Brave window: all windows are parked at the same spot, so it nudges this one down with `Browser.setWindowBounds`, sees which window moved, and parks it again. Then it measures the page area (DPI-aware `Chrome_RenderWidgetHostHWND` rect) and runs `gfxcapture` cropped to the page → encoder chain (Quick Sync zero-copy first; see encoder auto-detect) → H.264 at 60 fps.
+- It re-checks every 2 s; another tab or a moved page area (an info bar) restarts the capture.
+- The JPEG screencast pauses while H.264 keyframes/frames flow and resumes when the stream stops.
+- **Phone:** a second WebCodecs decoder writes into the browser panel's own texture, so pointer, zoom and the cinema screen are unchanged. JPEG frames are ignored while H.264 is live.
+
+**Fallbacks:**
+- The server can't capture (Tor real full screen, `--headless`, no window found, no encoder): it sends `{"error"}` and the JPEG picture stays.
+- **Watchdog:** keyframes arrive but nothing decodes within 3 s, or the decoder errors. The phone closes the stream for that video, and the server resumes JPEG.
+- `?screen=jpeg` keeps the old JPEG picture.
+
+**Results** (real server on a test port, throwaway Brave profile, a page playing a 60 fps canvas video as a `MediaStream`, so the server falls back to screen mode as with an unresolvable site video; scripted phone):
+
+| Run | JPEG screen mode (today) | H.264 screen mode | First keyframe | After closing `/ws/screen` |
+|---|---|---|---|---|
+| 1 | 25.1 fps, Brave 29.1% | **58.6 fps**, Brave **11.3%**, ffmpeg 1.5%, JPEG 0/s | 2.1 s | JPEG back at 26.8 fps |
+| 2 | 25.2 fps, Brave 28.4% | 51.0 fps, Brave 7.3%, ffmpeg 1.2% | 1.8 s | 25.8 fps |
+| 3 | 26.6 fps, Brave 25.0% | 59.6 fps, Brave 10.7%, ffmpeg 1.6% | 1.6 s | 25.5 fps |
+| 4 (after the re-pause fix) | 25.5 fps, Brave 23.0% | 52.1 fps, Brave 9.6%, ffmpeg 1.5% | 2.3 s | 25.8 fps |
+
+- A decoded frame showed only the page (no tabs, address or info bar; one grey pixel row at the bottom from rounding, 721 vs 720).
+- **Phone page** (real `index.html` in headless Brave against a stub replaying the recorded stream): frames decode into the panel texture (1280×722). A stream with broken frames: "Decoder error", the page gave up at once and closed the stream.
+- **Real phones (2026-12-05) [LOG]:**
+
+| Phone, browser screen mode | JPEG (before) | H.264 (S1) |
+|---|---|---|
+| Galaxy A08 | 90 fps, 16 page frames/s, 13 ms JPEG decode, Brave 21% | **90 fps**, 17–30 page frames/s (5–8/s for 15 s: video loading or paused?), Brave **7–11%**, ffmpeg ~1% |
+| iPhone 12 (Safari decodes it) | 53.6 fps on Wi-Fi (13 fps hot), 22–75 ms decode, p95 31 ms, Brave 40–45% | **59.8 fps**, 20–44 page frames/s, p95 **17 ms**, Brave **2.7–11.6%**, ffmpeg ~1% |
+
+  - The switch from JPEG to H.264 took about one 5 s sample on both phones; the watchdog never fired.
+  - The iPhone also ran the Desktop planet through zero-copy capture: 59.8 fps, ffmpeg 0.3–0.9%.
+- **Still untested:** Tor windows, and tab switches during screen mode.
+- **Note:** window capture only sends frames when the page changes. A paused video sends none, and the phone keeps the last picture. If the JPEG screencast gets restarted during such a pause, the stream pauses it again as soon as H.264 frames flow.

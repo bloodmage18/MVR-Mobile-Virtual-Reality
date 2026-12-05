@@ -1028,6 +1028,7 @@ function activeUrl() {
 const activeIsBlank = () => activeUrl() === "about:blank";
 function onFrame(data) {
   if (desk.on || gal.viewing) return;            // B3: the desktop video / a gallery picture owns the screen
+  if (scrLive()) return;                         // S1: the H.264 picture of the page owns the panel
   if (activeIsBlank()) { showBlankPlaceholder(); return; }   // D5: a new window shows the placeholder
   if (decoding) { pendingBlob = data; return; }
   decodeFrame(data);
@@ -1085,6 +1086,72 @@ function desktopStart() {
     ws.onclose = () => { if (desk.on) desk.retry = setTimeout(open, 1500); };
   };
   open();
+}
+// ── S1 (2026-12-05): screen mode (a site's video on the big screen) as H.264 instead of JPEG frames. The laptop
+// captures Brave's window on its GPU (/ws/screen, same framing as /ws/desktop); the phone's hardware decoder
+// fills the browser panel's own texture, so pointer, zoom and the cinema screen work as before. The JPEG
+// screencast was 22-75 ms of decoding per frame on the iPhone and ~40% of the laptop for Brave.
+// ?screen=jpeg keeps the old JPEG picture. If the laptop can't capture, it says so and the JPEG picture stays.
+const SCREEN_H264 = PARAMS.get("screen") !== "jpeg";
+const scr = {on: false, ws: null, dec: null, wait: true, ts: 0, retry: null, last: 0, frames: 0, off: false};
+const scrLive = () => scr.on && performance.now() - scr.last < 1500;
+function scrDecoder(desc) {
+  if (scr.dec && scr.dec.state !== "closed") { try { scr.dec.close(); } catch (_) {} }
+  const hex = (b) => b.toString(16).padStart(2, "0");
+  scr.dec = new VideoDecoder({
+    output: (frame) => {
+      if (scr.on && state.mode === "screen" && !desk.on) {
+        const w = frame.displayWidth, h = frame.displayHeight;
+        if (uploadTex(panelTex, frame, w, h)) { scr.last = performance.now(); scr.frames++; perf.page++; state.frameSeen = true; }
+      }
+      frame.close();
+    },
+    error: (e) => { console.warn("screen decoder:", e && e.message); scrGiveUp("decoder error"); },
+  });
+  scr.dec.configure({codec: `avc1.${hex(desc[1])}${hex(desc[2])}${hex(desc[3])}`, description: desc, optimizeForLatency: true});
+  scr.wait = true;
+}
+function screenH264Start() {
+  if (!SCREEN_H264 || scr.on || scr.off || !("VideoDecoder" in window) || !location.host || DEMO) return;
+  scr.on = true; scr.frames = 0; scr.keyAt = 0;
+  // Watchdog: pictures arrive but none decodes (a phone that can't play this stream): give up for this video.
+  // The laptop paused the JPEG picture while it sends H.264, and resumes it when this socket closes.
+  clearInterval(scr.dog);
+  scr.dog = setInterval(() => {
+    if (scr.on && scr.keyAt && !scr.frames && performance.now() - scr.keyAt > 3000) scrGiveUp("nothing decoded");
+  }, 500);
+  const open = () => {
+    if (!scr.on) return;
+    const ws = scr.ws = new WebSocket(`wss://${location.host}/ws/screen?k=${encodeURIComponent(KEY)}`);
+    ws.binaryType = "arraybuffer";
+    ws.onmessage = (ev) => {
+      if (typeof ev.data === "string") {        // the laptop can't capture this window: JPEG picture for this video
+        console.warn("screen H.264:", ev.data); scr.off = true; screenH264Stop(); return;
+      }
+      const b = new Uint8Array(ev.data), kind = b[0], data = b.subarray(1);
+      if (kind === 0) { scrDecoder(data.slice()); return; }
+      const d = scr.dec;
+      if (!d || d.state !== "configured") return;
+      if (kind === 2 && (scr.wait || d.decodeQueueSize > 2)) { scr.wait = true; return; }   // behind: next keyframe
+      if (kind === 1) { scr.wait = false; if (!scr.keyAt) scr.keyAt = performance.now(); }
+      scr.ts += 16667;
+      d.decode(new EncodedVideoChunk({type: kind === 1 ? "key" : "delta", timestamp: scr.ts, data}));
+    };
+    ws.onclose = () => { if (scr.on && ws === scr.ws) scr.retry = setTimeout(open, 1500); };
+  };
+  open();
+}
+function scrGiveUp(why) {
+  console.warn("screen H.264 off for this video:", why);
+  scr.off = true; screenH264Stop();
+}
+function screenH264Stop() {
+  if (!scr.on) return;
+  scr.on = false;
+  clearTimeout(scr.retry); clearInterval(scr.dog);
+  if (scr.ws) { const w = scr.ws; scr.ws = null; try { w.close(); } catch (_) {} }
+  if (scr.dec && scr.dec.state !== "closed") { try { scr.dec.close(); } catch (_) {} }
+  scr.dec = null;
 }
 function desktopStop() {
   if (!desk.on) return;
@@ -1307,6 +1374,7 @@ function onVideoMsg(m) {
       if (gal.open) galHide();
       if (games.open) gamesHide();
       if (m.desktop) {
+        screenH264Stop();
         desktopStart();
         desk.game = !!m.game;
         if (m.game) {
@@ -1316,6 +1384,7 @@ function onVideoMsg(m) {
         hudShow({title: "Desktop", text: "Look = mouse, A = click, X = right click, stick = scroll, L3 = keyboard, B = back"}, 6000);
       } else {
         desktopStop();
+        scr.off = false; screenH264Start();     // S1: the page as H.264 (falls back to JPEG by itself)
         setProj("flat"); state.vstereo = "mono"; state.force2D = false;
         state.vw = state.info.w || 16; state.vh = state.info.h || 9;
         bar.userHidden = false; barShow(5000);
@@ -1356,7 +1425,7 @@ function videoPos() {
 function setMode(mode) {
   const was = state.mode;
   state.mode = mode;
-  if (mode !== "screen") desktopStop();
+  if (mode !== "screen") { desktopStop(); screenH264Stop(); }
   if (mode !== "screen" && gal.viewing) gal.viewing = null;
   // the right-stick pointer nudge cannot be changed in VR (the stick turns the view there): start straight
   if ((was === "vr") !== (mode === "vr")) { state.curYaw = 0; state.curPitch = 0; }
@@ -3432,6 +3501,7 @@ function sendPerf() {                              // every 5 s
   perf.waits = 0;
   if (state.mode === "vr" && video.videoWidth) m.vres = video.videoWidth + "x" + video.videoHeight;
   if (pb.mode === "tx" && pb.tx) { m.txf = pb.tx.fetches || 0; m.txq = pb.tx.quota || 0; }
+  if (state.mode === "screen" && !desk.on) m.scr = scrLive() ? "h264" : "jpeg";   // S1
   if (state.mode === "vr") {
     m.pb = pb.mode;
     try {

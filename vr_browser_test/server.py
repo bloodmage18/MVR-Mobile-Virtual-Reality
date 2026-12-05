@@ -1041,13 +1041,14 @@ class Desktop:
             self._send(*ev)
 
 
-def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None) -> list[str]:
+def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None, fps: int = 0) -> list[str]:
     """Windows Graphics Capture of the primary monitor (with the mouse pointer) -> H.264 in FLV on stdout.
     (Not Desktop Duplication: that fails with "Selected output not supported" when ffmpeg runs on the
     NVIDIA GPU of this hybrid laptop while the screen is on the Intel one.)
     qsv_zc = the capture stays on the Intel GPU into Quick Sync (~90% less ffmpeg CPU, 2026-11-21);
     other names (encoders.py) = the frames go through the CPU to that encoder (qsv, nvenc, amf, mf, x264).
     ws_desktop tries desk_encoder_chain() in order and moves on when one gives no frames."""
+    fps = fps or DESK_FPS
     base = [ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"]
     src = source or f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"   # GM2: a game window
     tail = ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
@@ -1057,14 +1058,73 @@ def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None) -> 
         if not zc:
             return []
         return base + zc + ["-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main", "-bf", "0",
-                            "-g", str(DESK_FPS), "-async_depth", "1", "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE,
+                            "-g", str(fps), "-async_depth", "1", "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE,
                             *qsv_capture.RANGE_FIX] + tail
     import encoders
     cmd = base + ["-f", "lavfi", "-i", src]
     # any other encoders.py name (qsv, nvenc, amf, mf, x264): the frames go through the CPU to the encoder
     cmd += ["-vf", f"hwdownload,format=bgra,scale='min(1920,iw)':-2,format={encoders.pix_fmt(encoder)}",
-            *encoders.args(encoder, DESK_FPS, DESK_BITRATE)]
+            *encoders.args(encoder, fps, DESK_BITRATE)]
     return cmd + tail
+
+
+SCREEN_FPS = 60           # S1: screen mode as H.264 (Brave's window), instead of the 30 fps JPEG screencast
+
+
+def page_area(hwnd: int) -> tuple[dict, int, int] | None:
+    """S1: where the web page sits inside a Brave window, in real pixels: (crop for gfxcapture, width, height).
+    The page is Chrome's largest visible Chrome_RenderWidgetHostHWND child. Measured per-monitor DPI-aware
+    (at 125% scaling the unaware numbers are 80% of the real ones and the crop misses the info bar).
+    Found 2026-12-05: page.innerHeight/outerHeight are unreliable for the off-screen window."""
+    import ctypes
+    from ctypes import wintypes as wt
+    u = ctypes.windll.user32
+    with contextlib.suppress(Exception):
+        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))     # this thread only (a worker thread)
+    if not u.IsWindow(hwnd):
+        return None
+    kids: list[tuple[int, int, int, int]] = []
+
+    @ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+    def cb(h, _):
+        b = ctypes.create_unicode_buffer(64)
+        u.GetClassNameW(h, b, 64)
+        if b.value == "Chrome_RenderWidgetHostHWND" and u.IsWindowVisible(h):
+            r = wt.RECT()
+            u.GetWindowRect(h, ctypes.byref(r))
+            kids.append((r.left, r.top, r.right, r.bottom))
+        return True
+    u.EnumChildWindows(hwnd, cb, 0)
+    if not kids:
+        return None
+    k = max(kids, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
+    pt = wt.POINT(0, 0)
+    u.ClientToScreen(hwnd, ctypes.byref(pt))
+    cr = wt.RECT()
+    u.GetClientRect(hwnd, ctypes.byref(cr))
+    crop = {"left": k[0] - pt.x, "top": k[1] - pt.y, "right": pt.x + cr.right - k[2], "bottom": pt.y + cr.bottom - k[3]}
+    crop = {a: max(0, v) for a, v in crop.items()}
+    w, h = cr.right - crop["left"] - crop["right"], cr.bottom - crop["top"] - crop["bottom"]
+    return (crop, w, h) if w > 64 and h > 64 else None
+
+
+def _brave_window_moved(pid: int, min_top: int) -> int | None:
+    """S1 helper: the Brave window whose top edge is at least min_top real pixels (the one just nudged;
+    the parked ones sit at the top edge)."""
+    import ctypes
+    from ctypes import wintypes as wt
+    w = win()
+    if w is None:
+        return None
+    u = ctypes.windll.user32
+    with contextlib.suppress(Exception):
+        u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))
+    for h in w.windows(pid):
+        r = wt.RECT()
+        u.GetWindowRect(h, ctypes.byref(r))
+        if r.top >= min_top:
+            return h
+    return None
 
 
 def desk_encoder_chain(ffmpeg: str) -> list[str]:
@@ -1268,6 +1328,8 @@ class VRBrowser:
         self.subs_next: list[dict] | None = None      # T3: subtitle tracks of the next "ready" video
         self.phone_ui = "browser"                     # what the phone shows: browser / home / theater / gallery
         self.desk_game: dict | None = None            # GM2: the laptop game streamed instead of the whole desktop
+        self.scr_hwnd: dict[str, int] = {}            # S1: Brave window per target (screen mode as H.264)
+        self.scr_last = 0.0                           # S1: when the last H.264 screen frame went out
         self.desk: "Desktop | None" = None             # B3: the laptop's mouse / keyboard while on the desktop
         self.fs_ignore_off = 0.0                      # Tor: our own exitFullscreen (real -> page-filling) until then
         self.resolve_task: asyncio.Task | None = None
@@ -2155,6 +2217,8 @@ class VRBrowser:
     def want_cast(self) -> bool:
         # Not while the phone shows Home / Theater menu / Gallery: the panel isn't being watched then
         # (the page is paused too), and the phone keeps showing the last frame.
+        if self.mode == "screen" and time.monotonic() - self.scr_last < 2:
+            return False                              # S1: the H.264 window stream shows the page instead
         return (bool(self.clients) and self.mode not in ("vr", "desktop") and bool(self.session)
                 and self.phone_ui == "browser")
 
@@ -3289,6 +3353,40 @@ class VRBrowser:
         await self._send_ready(mid, "tx", key, path.stem, max(0.0, start), info.get("dur") or None, vdesc, None,
                                det, f"{w}x{h} ({'repacked' if how == 'copy' else 'converted'})")
 
+    def screen_tab(self) -> Tab | None:
+        """S1: the tab whose page is on the big screen (the video's tab, else the active one)."""
+        if self.video_session and self.video_session in self.sess_tab:
+            return self.sess_tab[self.video_session]
+        return self.tabs.get(self.active)
+
+    async def screen_window(self, tab: Tab) -> int | None:
+        """S1: the real Brave window of a tab. Every window is parked at the same off-screen spot, so nudge
+        this one down for a moment, see which window moved, and park it again (the page notices nothing)."""
+        w = win()
+        if HEADLESS or w is None or self.cdp.proc is None:
+            return None
+        h = self.scr_hwnd.get(tab.target)
+        if h and await asyncio.to_thread(page_area, h):
+            return h
+        try:
+            r = await self.cdp.call("Browser.getWindowForTarget", {"targetId": tab.target}, timeout=5)
+            b = r.get("bounds") or {}
+            if b.get("windowState", "normal") != "normal":
+                return None                           # real full screen (Tor): leave it to the JPEG screencast
+            await self.cdp.call("Browser.setWindowBounds", {"windowId": r["windowId"], "bounds": {"top": 300}}, timeout=5)
+            for _ in range(10):
+                await asyncio.sleep(0.05)
+                h = await asyncio.to_thread(_brave_window_moved, self.cdp.proc.pid, 150)
+                if h:
+                    break
+        except Exception:
+            h = None
+        finally:
+            await self._park(tab.target, sweep=False)
+        if h:
+            self.scr_hwnd[tab.target] = h
+        return h
+
     def desk_source(self) -> str | None:
         """GM2: the capture source while a laptop game is on the big screen (only its window)."""
         g = self.desk_game
@@ -4043,6 +4141,129 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             if proc is not None:
                 with contextlib.suppress(Exception):
                     proc.kill()
+            with contextlib.suppress(Exception):
+                await ws.close()
+
+    @app.websocket("/ws/screen")
+    async def ws_screen(ws: WebSocket):
+        """S1: screen mode as H.264 (same framing as /ws/desktop). Brave's window of the tab on the big screen,
+        cropped to the page, captured on the GPU, 60 fps. The JPEG screencast pauses while frames flow and
+        resumes when this stops. The phone falls back to the JPEG picture on {"error"} or when this closes."""
+        origin = ws.headers.get("origin")
+        host = ws.headers.get("host", "")
+        if not key_ok(ws.query_params.get("k")) or (origin and origin != f"https://{host}"):
+            log(f"[ws] refused screen {ws.client.host if ws.client else '?'} (key or origin)")
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        from video_resolve import find_ffmpeg
+        ff = find_ffmpeg()
+        import threading
+        loop = asyncio.get_running_loop()
+        recv = asyncio.create_task(ws.receive_text())   # ends when the phone closes the socket
+        proc = None
+        bad: set[str] = set()
+
+        async def refuse(why: str) -> None:
+            log(f"[screen] H.264 picture not available ({why}): the phone keeps the JPEG picture")
+            with contextlib.suppress(Exception):
+                await ws.send_text(json.dumps({"error": why}))
+
+        try:
+            while vb.mode == "screen" and not recv.done():
+                tab = vb.screen_tab()
+                hwnd = await vb.screen_window(tab) if (tab and ff) else None
+                area = await asyncio.to_thread(page_area, hwnd) if hwnd else None
+                if not area:
+                    await refuse("no Brave window to capture")
+                    return
+                crop, pw, ph = area
+                src = (f"gfxcapture=hwnd={hwnd}:capture_cursor=0:max_framerate={SCREEN_FPS}"
+                       + "".join(f":crop_{a}={v}" for a, v in crop.items()))
+                chain = [e for e in await asyncio.to_thread(desk_encoder_chain, ff) if e not in bad]
+                if not chain:
+                    await refuse("no working encoder")
+                    return
+                restart = False
+                for enc in chain:
+                    cmd = await asyncio.to_thread(desktop_ffmpeg_cmd, ff, enc, src, SCREEN_FPS)
+                    if not cmd:
+                        bad.add(enc)
+                        continue
+                    q: asyncio.Queue = asyncio.Queue(maxsize=6)
+                    st = {"need_key": False, "key": False}
+
+                    def deliver(kind, payload, q=q, st=st):
+                        if kind is None:
+                            while q.full():
+                                q.get_nowait()
+                            q.put_nowait(None)
+                            return
+                        if kind == 2 and st["need_key"]:
+                            return
+                        if q.full():
+                            if kind == 2:                 # the phone is behind: skip to the next keyframe
+                                st["need_key"] = True
+                                return
+                            while not q.empty():
+                                q.get_nowait()
+                        if kind == 1:
+                            st["need_key"] = False
+                        q.put_nowait(bytes([kind]) + payload)
+
+                    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                                            stderr=subprocess.DEVNULL, bufsize=0, creationflags=NO_WINDOW)
+                    threading.Thread(target=flv_h264_reader, daemon=True,
+                                     args=(proc, lambda k, p: loop.call_soon_threadsafe(deliver, k, p))).start()
+                    log(f"[screen] streaming window {pw}x{ph} of '{(tab.title or tab.url)[:50]}' as H.264 ({enc}, {SCREEN_FPS} fps)")
+                    check_at = time.monotonic() + 2
+                    while vb.mode == "screen":
+                        get = asyncio.create_task(q.get())
+                        done, _ = await asyncio.wait({get, recv}, timeout=1, return_when=asyncio.FIRST_COMPLETED)
+                        if recv in done:
+                            get.cancel()
+                            return
+                        if get in done:
+                            msg = get.result()
+                            if msg is None:
+                                break
+                            if msg[0] == 1 and not st["key"]:
+                                st["key"] = True
+                                vb.scr_last = time.monotonic()
+                                await vb.update_cast()    # the H.264 picture is up: pause the JPEG screencast
+                            if st["key"]:
+                                vb.scr_last = time.monotonic()
+                                if vb.casting:            # restarted while the page was still (no window frames)
+                                    await vb.update_cast()
+                            await asyncio.wait_for(ws.send_bytes(msg), 5)
+                        else:
+                            get.cancel()
+                        if time.monotonic() >= check_at:  # another tab, or the page area moved (an info bar)
+                            check_at = time.monotonic() + 2
+                            if vb.screen_tab() is not tab or await asyncio.to_thread(page_area, hwnd) != area:
+                                restart = True
+                                break
+                    with contextlib.suppress(Exception):
+                        proc.kill()
+                    if restart or vb.mode != "screen":
+                        break
+                    if not st["key"]:
+                        bad.add(enc)
+                        log(f"[screen] the {enc} encoder gave no picture; trying the next one")
+                        continue
+                    break                                 # ffmpeg ended by itself (the window closed): look again
+                if not restart and vb.mode == "screen" and not chain:
+                    break
+        except Exception:
+            pass
+        finally:
+            recv.cancel()
+            if proc is not None:
+                with contextlib.suppress(Exception):
+                    proc.kill()
+            vb.scr_last = 0.0
+            with contextlib.suppress(Exception):
+                await vb.update_cast()                    # the JPEG screencast takes over again
             with contextlib.suppress(Exception):
                 await ws.close()
 
