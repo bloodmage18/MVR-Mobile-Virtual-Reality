@@ -3,7 +3,7 @@ Generates every sound the school level uses, from scratch (no downloads, no lice
 
     .venv\\Scripts\\python tools\\make_sounds.py
 
-Writes 16-bit mono WAVs to godot_project/audio/. Re-run after tweaking anything here;
+Writes 16-bit mono WAVs to games/school/audio/. Re-run after tweaking anything here;
 Godot re-imports them when the editor next opens (or with --import).
 """
 
@@ -13,7 +13,7 @@ import wave
 import numpy as np
 
 SR = 22050
-OUT = Path(__file__).resolve().parent.parent / "godot_project" / "audio"
+OUT = Path(__file__).resolve().parent.parent / "games" / "school" / "audio"
 rng = np.random.default_rng(7)
 
 

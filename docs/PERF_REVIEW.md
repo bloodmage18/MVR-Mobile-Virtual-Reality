@@ -1,8 +1,8 @@
 # Rendering and speed review
 
-**Date:** 2026-11-21 · **Scope:** the VR browser phone page (`vr_browser_test/web/index.html`), its laptop server (`vr_browser_test/server.py`, `gallery.py` and helpers), and the Godot streaming path (`bridge/`, `hmd.html`) · **Related:** [GPU_NVIDIA.md](GPU_NVIDIA.md), [DEVICES.md](DEVICES.md)
+**Date:** 2026-11-21 · **Scope:** the VR browser phone page (`host/web/index.html`), its laptop server (`host/server.py`, `gallery.py` and helpers), and the Godot streaming path (`streaming/`, `hmd.html`) · **Related:** [GPU_NVIDIA.md](GPU_NVIDIA.md), [DEVICES.md](DEVICES.md)
 
-Evidence tags as in DEVICES.md: **[TEST]** = measured on the laptop (simulated phone or isolated browser), **[LOG]** = from `vr_browser_test/perf.log`, **[CODE]** = read in the code and checked, **[EST]** = estimate, not measured.
+Evidence tags as in DEVICES.md: **[TEST]** = measured on the laptop (simulated phone or isolated browser), **[LOG]** = from `data/perf.log`, **[CODE]** = read in the code and checked, **[EST]** = estimate, not measured.
 
 ## Summary
 
@@ -31,7 +31,7 @@ The 127.0.0.1 rows (headless test runs on the laptop) were left out.
 |---|---|---|---|---|
 | 1 | Safari: upload video and `VideoFrame` pixels with `texImage2D` (GPU-to-GPU) instead of `texSubImage2D` (CPU copy per frame) | `index.html` `uploadTex`, `VTEX` | Not yet measured on the iPhone. Chrome (A08) unchanged. | Low. Auto: `full` on iOS, `sub` elsewhere. `?vtex=full` / `?vtex=sub` force either; perf.log records `vtex`. |
 | 1b | Desktop on older WebKit: the frame was closed before its async copy finished | `index.html` desktop decoder | Bug fix | Low |
-| 2 | **Zero-copy capture:** the window or monitor capture stays on the Intel GPU into Quick Sync | `bridge/qsv_capture.py` (new), `hmd_bridge.py` `--video game`, `server.py` Desktop planet | Bridge: ffmpeg **16.0% → 1.4%** of the laptop, 57.3 → 58.9 fps, first frame 0.69 → 0.32 s. Desktop: **7.0% → 0.7%**, 1920×1080 at 30 fps. | Low–med. Falls back to the old chain when no frame arrives; `--no-zero-copy` on the bridge. A colour-range flag fix is included. |
+| 2 | **Zero-copy capture:** the window or monitor capture stays on the Intel GPU into Quick Sync | `common/qsv_capture.py` (new), `hmd_bridge.py` `--video game`, `server.py` Desktop planet | Bridge: ffmpeg **16.0% → 1.4%** of the laptop, 57.3 → 58.9 fps, first frame 0.69 → 0.32 s. Desktop: **7.0% → 0.7%**, 1920×1080 at 30 fps. | Low–med. Falls back to the old chain when no frame arrives; `--no-zero-copy` on the bridge. A colour-range flag fix is included. |
 | 3 | **Transcode decodes on the GPU** (`qsv_hw`: QSV decode + `vpp_qsv` + `h264_qsv`) | `gallery.py` `tx_command`, `server.py` `/tx` | 1080p 8-bit HEVC: CPU **10.4 s → 2.7 s**, same frames, seeking OK | Med. 10-bit HEVC fails on the GPU path; the loop falls back qsv_hw → qsv → x264 (about 0.5 s once per video). |
 | 4a | Removed `Network.enable` (nothing used its events) | `server.py` `_open` | YouTube home page load: 366 network events in 6 s no longer reach Python. Cookies and UA override still work. Brave memory effect not yet measured. | Low. Tested in an isolated Brave. |
 | 4b | Screencast paused while the phone shows Home, Theater menu or Gallery | `server.py` `want_cast`, `"ui"` handler | Brave stops encoding JPEGs nobody sees. The phone keeps the last frame. | Low. The page was already paused in those states. |
@@ -210,9 +210,9 @@ What happens on a machine without this laptop's Intel + NVIDIA pair:
 - **VR browser server:** Desktop/Games try `qsv_zc → qsv → x264`, transcodes try `qsv_hw → qsv → x264`. They work everywhere, but non-Intel machines end up on **CPU x264**, which is heavy at 1080p.
 - **Bridge (`hmd_bridge.py`):** **no automatic fallback.** With `--encoder qsv` (the default) and no Quick Sync, ffmpeg fails, the bridge never switches to x264, and the phone keeps reconnecting with no picture. `--encoder x264` has to be passed by hand.
 - **ffmpeg 9.0.2 here also has `h264_nvenc`, `h264_amf` and `h264_mf`** (Media Foundation, any vendor). NVENC/AMF can't load on this laptop. `h264_mf` encodes in its default mode; its forced-hardware low-latency mode gave 0 frames in a first try (input format to check).
-- `tools/nvidia_vulkan_icd.ps1` / `start_hmd_nvidia.bat` are harmless elsewhere: no NVIDIA means no extra Vulkan driver, and `--gpu-index 0` is the only GPU.
+- `tools/nvidia_vulkan_icd.ps1` / `launchers\start_hmd_nvidia.bat` are harmless elsewhere: no NVIDIA means no extra Vulkan driver, and `--gpu-index 0` is the only GPU.
 
-**Encoder auto-detect (built 2026-12-05) [TEST]:** `bridge/encoders.py`, used by the bridge and the VR browser server.
+**Encoder auto-detect (built 2026-12-05) [TEST]:** `common/encoders.py`, used by the bridge and the VR browser server.
 - **Order:** Quick Sync → NVIDIA NVENC → AMD AMF → Windows Media Foundation → CPU x264. Each one encodes 5 test frames once per run (2.6 s here); only those that succeed are used. On this laptop: Quick Sync, Media Foundation, x264.
 - **Untested:** the NVENC and AMF settings come from the ffmpeg docs; this laptop can't run either. If their options were wrong, the probe would drop them.
 - **Bridge:** `--encoder auto` (new default). Tries each working encoder, Quick Sync zero-copy first for `--video game`. An encoder that gives no keyframe is skipped for the rest of the run. `--encoder qsv|nvenc|amf|mf|x264` forces one. The start-up line prints what was found.

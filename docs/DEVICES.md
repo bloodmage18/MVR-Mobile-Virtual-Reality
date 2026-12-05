@@ -25,12 +25,12 @@ Where it started: the owner first tried a SteamVR phone bridge. It was "too proc
 
 | # | Mode | How it works | Transport |
 |---|---|---|---|
-| 1 | **Wired streaming** (`start_hmd.bat`, `start_home.bat`) | 1. Godot 4.7 window → ffmpeg `gfxcapture` → `h264_qsv` → FLV pipe → `hmd_bridge.py` (FastAPI) → WebSocket `/ws/video` → phone Chrome `hmd.html` (WebCodecs H.264 → WebGL2 with lens correction and timewarp).<br>2. Pose: phone `/ws/pose` → bridge → UDP `127.0.0.1:9100` → Godot.<br>3. Lens settings: Godot → UDP 9101 → bridge → phone. | USB, `adb reverse tcp:8080` (phone `http://localhost:8080`) |
-| 1b | **Wired, direct push** (`start_hmd_nvidia.bat`) | Like mode 1, but the game pushes its own frames (async readback → raw RGBA over TCP 9102) to ffmpeg → `h264_qsv` instead of being window-captured. Since the 11-16 driver repair, plain mode 1 also renders on the MX130 at ~59.5 fps, so this is an alternative (needed only for a hidden window or a broken driver). See [GPU_NVIDIA.md](GPU_NVIDIA.md). | USB, as mode 1 |
-| 2 | **Wi-Fi bridge** (`start_home_wifi.bat`, `hmd_bridge.py --wifi`) | Same pipeline as mode 1, served over HTTPS. Needs a `?k=` access key. | Wi-Fi, HTTPS 8444 |
-| 3 | **Phone-hosted** (`phone_host_test.bat` → `phone_host/server.py`) | The phone renders a WebGL scene, or `/game/` (a Godot 4.7 Web export), itself. The laptop only serves files and relays the Xbox pad. | Wi-Fi, HTTPS 8443 (+ HTTP 8080 for redirect and `/ca.crt`) |
-| 4 | **Home Space** (`start_home.bat`) | A 3-floor library Godot project plus `media_service.py`: video via ffmpeg, and a browser via a headless Edge CDP screencast. Streamed through mode 1 or 2. | Media service on 127.0.0.1:8090 |
-| 5 | **VR browser test** (`vr_browser_test.bat`) | A headless Brave (dedicated persistent profile) screencasts JPEG frames to a stereo WebGL2 page on the phone. Videos are resolved with yt-dlp and played by the phone through the `/media` proxy. | Wi-Fi, HTTPS 8443 + `?k=` key |
+| 1 | **Wired streaming** (`launchers\start_hmd.bat`, `launchers\start_home.bat`) | 1. Godot 4.7 window → ffmpeg `gfxcapture` → `h264_qsv` → FLV pipe → `hmd_bridge.py` (FastAPI) → WebSocket `/ws/video` → phone Chrome `hmd.html` (WebCodecs H.264 → WebGL2 with lens correction and timewarp).<br>2. Pose: phone `/ws/pose` → bridge → UDP `127.0.0.1:9100` → Godot.<br>3. Lens settings: Godot → UDP 9101 → bridge → phone. | USB, `adb reverse tcp:8080` (phone `http://localhost:8080`) |
+| 1b | **Wired, direct push** (`launchers\start_hmd_nvidia.bat`) | Like mode 1, but the game pushes its own frames (async readback → raw RGBA over TCP 9102) to ffmpeg → `h264_qsv` instead of being window-captured. Since the 11-16 driver repair, plain mode 1 also renders on the MX130 at ~59.5 fps, so this is an alternative (needed only for a hidden window or a broken driver). See [GPU_NVIDIA.md](GPU_NVIDIA.md). | USB, as mode 1 |
+| 2 | **Wi-Fi bridge** (`launchers\start_home_wifi.bat`, `hmd_bridge.py --wifi`) | Same pipeline as mode 1, served over HTTPS. Needs a `?k=` access key. | Wi-Fi, HTTPS 8444 |
+| 3 | **Phone-hosted** (`launchers\phone_games_test.bat` → `phone_games/server.py`) | The phone renders a WebGL scene, or `/game/` (a Godot 4.7 Web export), itself. The laptop only serves files and relays the Xbox pad. | Wi-Fi, HTTPS 8443 (+ HTTP 8080 for redirect and `/ca.crt`) |
+| 4 | **Home Space** (`launchers\start_home.bat`) | A 3-floor library Godot project plus `media_service.py`: video via ffmpeg, and a browser via a headless Edge CDP screencast. Streamed through mode 1 or 2. | Media service on 127.0.0.1:8090 |
+| 5 | **VR browser test** (`start.bat`) | A headless Brave (dedicated persistent profile) screencasts JPEG frames to a stereo WebGL2 page on the phone. Videos are resolved with yt-dlp and played by the phone through the `/media` proxy. | Wi-Fi, HTTPS 8443 + `?k=` key |
 
 Abandoned or on hold:
 - Native iOS: Godot → NVENC → USBMuxd/pymobiledevice3 → Swift VideoToolbox.
@@ -129,7 +129,7 @@ Thermals: **not measured**.
 
 **After the driver repair (11-16), fake phone, steady state:** Intel + capture ~57 fps; **MX130 + capture ~59.5 fps**; MX130 + direct push ~60 fps; CPU ~30% each.
 
-**Conclusion:** the MX130 renders over twice as fast and, with the driver repaired, the normal window-capture path (`play_game.bat` or F5, then `start_hmd.bat`) uses it with no extra delay. Direct push (`start_hmd_nvidia.bat`) also works and is kept for a hidden game window later. Rows above marked with the window-capture stall were measured before the repair. Full record: [GPU_NVIDIA.md](GPU_NVIDIA.md). Not yet tried in the headset.
+**Conclusion:** the MX130 renders over twice as fast and, with the driver repaired, the normal window-capture path (`launchers\play_game.bat` or F5, then `launchers\start_hmd.bat`) uses it with no extra delay. Direct push (`launchers\start_hmd_nvidia.bat`) also works and is kept for a hidden game window later. Rows above marked with the window-capture stall were measured before the repair. Full record: [GPU_NVIDIA.md](GPU_NVIDIA.md). Not yet tried in the headset.
 **Also noted:** many desktop apps (Start menu, Notepad, VS Code) run on the MX130, suggesting the NVIDIA Control Panel global preference is "High-performance". "Auto-select" with the NVIDIA chip chosen only for Godot would save heat and battery (not yet changed).
 
 ### Issues faced
@@ -186,7 +186,7 @@ Thermals: **not measured**.
 | Viewport in Chrome | 1601×720 landscape, devicePixelRatio 1.875 | [TEST] |
 | Pixels per eye | ~800×720, ≈8 px/deg | [ASSUMED calc] |
 
-### Sensors [TEST, Android sensor list + `check_phone.bat` in Chrome, 2026-11-14]
+### Sensors [TEST, Android sensor list + `launchers\check_phone.bat` in Chrome, 2026-11-14]
 
 | Sensor / API | Result |
 |---|---|
@@ -284,7 +284,7 @@ Planned safeguard (not an observed issue): v2 auto-lowers video quality on stutt
 - Avoid `100vh` (taller than the visible area when the bars show) and `inset` (Safari < 14.1).
 - Safari may refuse a WebSocket on a self-signed cert; the status link falls back to HTTPS POST.
 - Video plays only if Range requests get 206 answers (the proxy handles this). WebCodecs needs iOS 17+. Old Safari without MSE uses `split` mode.
-- At DPR 3 a full-resolution canvas would render ~2500 px wide, so pages cap the DPR. Note: the caps differ per page (values as of 2026-11-15): the web game (`hmd_web.js`) caps at **1.5** (raising it to 2 was proposed); the phone-hosted WebGL scene (`phone_host/web/index.html`) caps at **2**; the VR browser page was capped at **2** (2/3 resolution, a cause of blur) and v2 raises it to **3** in stereo.
+- At DPR 3 a full-resolution canvas would render ~2500 px wide, so pages cap the DPR. Note: the caps differ per page (values as of 2026-11-15): the web game (`hmd_web.js`) caps at **1.5** (raising it to 2 was proposed); the phone-hosted WebGL scene (`phone_games/web/index.html`) caps at **2**; the VR browser page was capped at **2** (2/3 resolution, a cause of blur) and v2 raises it to **3** in stereo.
 - Certificate warning bypass: Show Details → visit this website → Visit Website.
 
 ### Issues faced
@@ -434,7 +434,7 @@ Distortion grid: `http://localhost:8080/?grid=1`.
   - Name-constrained to private ranges and `.local`.
   - CA served at `/ca.crt`; the private key stays on the laptop and is git-ignored.
   - [TEST] A leaf for example.com or a public IP is rejected; the chain verifies with 2 certs.
-- **Access key** `?k=` (16-byte `token_urlsafe`, kept between runs in the git-ignored `phone_host/cert/` folder, checked with `hmac.compare_digest`; delete the key file to generate a new one) on bridge `--wifi`, Home Wi-Fi and the VR browser (every `/media` URL too). WebSocket Origin is checked; one video viewer at a time. [TEST 16:36]:
+- **Access key** `?k=` (16-byte `token_urlsafe`, kept between runs in the git-ignored `data/cert/` folder, checked with `hmac.compare_digest`; delete the key file to generate a new one) on bridge `--wifi`, Home Wi-Fi and the VR browser (every `/media` URL too). WebSocket Origin is checked; one video viewer at a time. [TEST 16:36]:
   - Manifest without the key 403, with the key 200.
   - Video WS: no key, wrong key and a foreign Origin are rejected.
   - Pose WS without the key is rejected.
@@ -524,7 +524,7 @@ Distortion grid: `http://localhost:8080/?grid=1`.
 
 1. **Check the encoder before planning.** The MX130 has no NVENC. On this laptop use Quick Sync (`h264_qsv`, 142 fps at 1600×720) with `libx264 ultrafast` as the fallback.
 2. **On Optimus laptops, capture by window, not by screen.** `gfxcapture` (~52 fps, ignores covering windows and scaling) beats `gdigrab` (~30–42 fps), and `ddagrab` fails on the wrong GPU.
-3. **Check the phone's sensors before choosing a phone.** The Galaxy A08 has **no gyroscope or magnetometer**, so it gives tilt only and no yaw. A budget phone may be accelerometer-only; run `check_phone.bat` first.
+3. **Check the phone's sensors before choosing a phone.** The Galaxy A08 has **no gyroscope or magnetometer**, so it gives tilt only and no yaw. A budget phone may be accelerometer-only; run `launchers\check_phone.bat` first.
 4. **Mobile browsers need a secure context** for sensors, WebCodecs, fullscreen, wake lock and the Gamepad API. Use `localhost` via `adb reverse` over USB, or HTTPS with an installed local CA over Wi-Fi.
 5. **iOS motion permission must be requested inside a tap**, and no events fire until it is answered. Never decide gyro vs tilt on a timer.
 6. **Safari has no page fullscreen.** Use Add to Home Screen with a manifest and a trusted certificate.

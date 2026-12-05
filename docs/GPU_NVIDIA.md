@@ -1,6 +1,6 @@
 # Using the NVIDIA GeForce MX130: findings and tests
 
-**Period:** 2026-11-15 to 2026-11-16 · **Laptop:** i7-8650U, Intel UHD 620 (display + Quick Sync), GeForce MX130 (Optimus, driver 582.28) · **Godot** 4.7 Mobile renderer · **ffmpeg** 9.0.2 · **Level:** `godot_project` school level, 1600×720
+**Period:** 2026-11-15 to 2026-11-16 · **Laptop:** i7-8650U, Intel UHD 620 (display + Quick Sync), GeForce MX130 (Optimus, driver 582.28) · **Godot** 4.7 Mobile renderer · **ffmpeg** 9.0.2 · **Level:** `games/school` school level, 1600×720
 
 Evidence tags as in [DEVICES.md](DEVICES.md): **[TEST]** = measured on the laptop with a simulated phone. Nothing here has been checked in the headset yet.
 
@@ -9,8 +9,8 @@ Evidence tags as in [DEVICES.md](DEVICES.md): **[TEST]** = measured on the lapto
 - **Root cause:** the NVIDIA driver install was missing its Vulkan registration. Godot therefore could not see the MX130. The `VK_ADD_DRIVER_FILES` workaround made it visible, but without NVIDIA's Optimus present layers, so window capture of the game stalled.
 - **Fixed 2026-11-16:** the MX130 was reinstalled from the driver store (section 6). Godot now uses the **MX130 by default**, and plain window capture works.
 - The MX130 renders the school level **about 2.2× faster** (125–145 fps vs 55–61 fps).
-- **Use the normal flow:** `play_game.bat` or F5, then `start_hmd.bat`. It now renders on the MX130 at **~59.5 fps** steady to a fake phone (Intel: ~57). To force Intel, start Godot with `--gpu-index 1`.
-- **Direct push** (`start_hmd_nvidia.bat`, ~60 fps) still works. It adds about one frame of delay, so keep it for later uses such as a hidden game window, or as a fallback if the driver breaks again.
+- **Use the normal flow:** `launchers\play_game.bat` or F5, then `launchers\start_hmd.bat`. It now renders on the MX130 at **~59.5 fps** steady to a fake phone (Intel: ~57). To force Intel, start Godot with `--gpu-index 1`.
+- **Direct push** (`launchers\start_hmd_nvidia.bat`, ~60 fps) still works. It adds about one frame of delay, so keep it for later uses such as a hidden game window, or as a fallback if the driver breaks again.
 - Sections 1–5 were written **before** the repair. Their capture-stall results and the CPU figures in 4.5 describe that state and are kept as a record.
 
 ## 1. Why Intel was used
@@ -42,9 +42,9 @@ ffmpeg (rawvideo → nv12 → h264_qsv on the UHD 620) ── FLV ──► hmd_
 
 | Part | File | Notes |
 |---|---|---|
-| Frame pusher | `godot_project/scripts/frame_pusher.gd` (autoload `FramePusher`, listed in Project Settings > Autoload) | Off unless the game is started with `-- --push`, so F5 and `play_game.bat` are unchanged. It caps the game at `--push-fps` (default 60) and keeps only the newest frame. A sender thread reconnects whenever the bridge starts a new ffmpeg. It prints stats every 5 s. |
-| Bridge source | `bridge/hmd_bridge.py --video push [--push-port 9102]` | ffmpeg listens with `-f rawvideo -pix_fmt rgba -video_size 1600x720 -i tcp://127.0.0.1:9102?listen=1`. `--size` must match the game window (1600×720 in both projects). |
-| Launcher | `start_hmd_nvidia.bat` | Sets `VK_ADD_DRIVER_FILES`, starts Godot with `--gpu-index 0 -- --push`, then starts the bridge with `--video push`. Extra arguments go to the bridge (for example `--wifi`, `--encoder x264`). |
+| Frame pusher | `games/school/scripts/frame_pusher.gd` (autoload `FramePusher`, listed in Project Settings > Autoload) | Off unless the game is started with `-- --push`, so F5 and `launchers\play_game.bat` are unchanged. It caps the game at `--push-fps` (default 60) and keeps only the newest frame. A sender thread reconnects whenever the bridge starts a new ffmpeg. It prints stats every 5 s. |
+| Bridge source | `streaming/hmd_bridge.py --video push [--push-port 9102]` | ffmpeg listens with `-f rawvideo -pix_fmt rgba -video_size 1600x720 -i tcp://127.0.0.1:9102?listen=1`. `--size` must match the game window (1600×720 in both projects). |
+| Launcher | `launchers\start_hmd_nvidia.bat` | Sets `VK_ADD_DRIVER_FILES`, starts Godot with `--gpu-index 0 -- --push`, then starts the bridge with `--video push`. Extra arguments go to the bridge (for example `--wifi`, `--encoder x264`). |
 
 The game window still opens and renders. Hiding or minimising it is a later step.
 
@@ -108,8 +108,8 @@ Rendering on Intel takes more than half of Quick Sync's capacity. The Intel GPU 
 
 ## 5. Recommendations
 
-1. **Try `start_hmd_nvidia.bat` in the headset** and compare it with `start_hmd.bat`: smoothness, delay when turning your head, and laptop heat.
-2. **Encoder choice:** keep Quick Sync as the default (less CPU heat over long sessions). Use `start_hmd_nvidia.bat --encoder x264` if the stream stutters; x264 held 60 fps here, at higher CPU cost.
+1. **Try `launchers\start_hmd_nvidia.bat` in the headset** and compare it with `launchers\start_hmd.bat`: smoothness, delay when turning your head, and laptop heat.
+2. **Encoder choice:** keep Quick Sync as the default (less CPU heat over long sessions). Use `launchers\start_hmd_nvidia.bat --encoder x264` if the stream stutters; x264 held 60 fps here, at higher CPU cost.
 3. **Spend the MX130's headroom on image quality.** The deferred "jagged visuals" fix (MSAA in the eye SubViewports) now has the GPU budget for it.
 4. **NVIDIA Control Panel:** set the global preference to Auto-select and pick the NVIDIA GPU only per app. This saves heat. (Not changed yet; your call.)
 5. **Later rounds:**
@@ -134,7 +134,7 @@ Rendering on Intel takes more than half of Quick Sync's capacity. The Intel GPU 
 | `vulkaninfo --summary` | GPU0 MX130 (582.28), GPU1 UHD 620 |
 | Godot default device | **MX130** (Vulkan 1.4.312); `--gpu-index 1` gives the UHD 620 |
 | Window capture (`gfxcapture` + QSV) of the MX130-rendered game | **53 fps** (was 1–17 fps); Intel-rendered: 56 fps |
-| Old workaround (`VK_ADD_DRIVER_FILES`) now | Shows the MX130 **twice**. `tools/nvidia_vulkan_icd.ps1` now prints a path only when the driver is unregistered, so `start_hmd_nvidia.bat` adds nothing on this machine. |
+| Old workaround (`VK_ADD_DRIVER_FILES`) now | Shows the MX130 **twice**. `tools/nvidia_vulkan_icd.ps1` now prints a path only when the driver is unregistered, so `launchers\start_hmd_nvidia.bat` adds nothing on this machine. |
 
 **Full pipeline to the fake phone after the repair** (25 s each, steady 5-second figures after warm-up, QSV):
 
@@ -147,7 +147,7 @@ Rendering on Intel takes more than half of Quick Sync's capacity. The Intel GPU 
 CPU was about 30% here against about 95% on 11-16 before the repair. The earlier figures were taken while other apps were busy, so the CPU numbers in 4.5 are not a fair comparison.
 
 **Updated recommendations:**
-1. Test in the headset with the normal flow (`play_game.bat`, then `start_hmd.bat`). It now uses the MX130.
+1. Test in the headset with the normal flow (`launchers\play_game.bat`, then `launchers\start_hmd.bat`). It now uses the MX130.
 2. Spend the MX130's headroom on image quality: MSAA in the eye SubViewports, the deferred "jagged visuals" fix.
 3. If a future driver update breaks Vulkan again (`vulkaninfo --summary` shows only Intel), repeat this repair rather than relying on the env-var workaround.
 4. Still open: the NVIDIA Control Panel global preference (many desktop apps on the MX130).
@@ -159,12 +159,12 @@ Run these in Git Bash from the project folder. `G` is `Godot_v4.7-stable_win64_c
 ```bash
 export VK_ADD_DRIVER_FILES=$(powershell -NoProfile -ExecutionPolicy Bypass -File tools/nvidia_vulkan_icd.ps1 | tr -d '\r')
 # which GPU Godot uses
-"$G" --path godot_project --gpu-index 0 --quit-after 20 | grep "Using Device"
+"$G" --path games/school --gpu-index 0 --quit-after 20 | grep "Using Device"
 # render speed
-"$G" --path godot_project --gpu-index 0 --disable-vsync --print-fps --quit-after 900
+"$G" --path games/school --gpu-index 0 --disable-vsync --print-fps --quit-after 900
 # push stats (the game prints [push] lines every 5 s)
-.venv/Scripts/python bridge/hmd_bridge.py --video push &      # then open the phone page, or a fake phone
-"$G" --path godot_project --gpu-index 0 -- --push
+.venv/Scripts/python streaming/hmd_bridge.py --video push &      # then open the phone page, or a fake phone
+"$G" --path games/school --gpu-index 0 -- --push
 # Quick Sync headroom
 "$FF" -f lavfi -i testsrc2=size=1600x720:rate=60 -t 8 -vf format=nv12 -c:v h264_qsv -preset veryfast -bf 0 -async_depth 1 -b:v 8M -f null -
 ```
