@@ -61,7 +61,15 @@ only); the laptop window's "Pair a phone" shows a QR code + 6-digit code (5 minu
 phone; a Phones list with Revoke (disconnects at once); links in messages carry each phone's own key (the server's
 per-run internal key is swapped out per phone); the old shared key stays as "Old shared key" until revoked.
 Tested with a headless phone and the real laptop window; not yet on the real phones.
-Next: **P3** separate Brave sign-ins per profile, Gallery folders and games per profile.
+
+**P3 done 2026-12-05:** every profile has its own browser. The first grown-up keeps the browser from before
+(`data/browser_profile`, with its sign-ins); everyone else gets `data/profiles/<id>/browser`, signed out at first.
+Choosing a profile in the headset restarts the hidden Brave with that person's folder and opens the home page (the
+last person's page is never carried over). The desktop app's Family cards have **Sign in…**: a normal Brave window
+with that person's browser opens on the laptop; if that person is in the headset, the headset browser waits until
+the window closes. Games are shown to everyone by default; the eye on each game in the Library hides it for that
+person (hidden games are left out of their Games planet and can't be started). Gallery folders were already per
+profile (P1). Tested with a headless phone and the server; not yet on the real phones.
 
 - Profiles on the laptop (`name`, `avatar`/colour, `admin` or restricted, optional PIN), stored in a git-ignored file.
 - Per profile: settings now in the phone's browser storage (volume, subtitles, lens, quality memory), Continue Watching, Gallery folders, allowed games, and its own Brave profile (separate sign-ins).
@@ -120,4 +128,6 @@ limits, Tor per profile), per-profile browser, installer.
 - Phone check of Perf Round 2 (`dd5605e`), the Desktop/game zero-copy colours, and the A08.
 - Games: iPhone overheating (cap resolution and fps for phone games); broken shadows in iPhone game rendering; games not yet tested on the A08.
 - Sound sync for videos (skipped).
+- Controls feel late on a far / weak Wi-Fi (fine at home): video and controls share one link, so controls wait
+  behind video frames. Later: send controls ahead of video, and lower the video quality on its own when the link is slow.
 - YouTube captions on a real phone.

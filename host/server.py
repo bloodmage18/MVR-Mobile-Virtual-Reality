@@ -52,7 +52,8 @@ ROOT = HERE.parent
 DATA = ROOT / "data"                     # your local data (git-ignored): Brave profile, caches, certificate, lists
 PHONE_GAMES = ROOT / "phone_games"
 WEB = HERE / "web"
-PROFILE = DATA / "browser_profile"       # the browser's own profile (your sign-ins)
+PROFILE = DATA / "browser_profile"       # the browser's own profile (your sign-ins); P3: the current person's
+MAIN_PROFILE = PROFILE                   # P3: the shared one from before profiles (the first admin's)
 CACHE = DATA / "cache"
 BRAVE = Path("C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe")
 HOME_URL = "https://www.youtube.com"
@@ -137,14 +138,14 @@ def lock_dir(path: Path) -> None:
         print(f"  (could not restrict {path}: {e})")
 
 
-def profile_users() -> list[tuple[int, str]]:
-    """Brave processes (main process only) that use OUR profile: [(pid, 'headless'|'window')]."""
+def profile_users(path: "Path | None" = None) -> list[tuple[int, str]]:
+    """Brave processes (main process only) that use OUR profile (or `path`): [(pid, 'server'|'window')]."""
     out = []
     try:
         import psutil
     except ImportError:
         return out
-    prof = str(PROFILE).lower().replace("/", "\\")
+    prof = str(path or PROFILE).lower().replace("/", "\\")
     for p in psutil.process_iter(["name", "cmdline"]):
         try:
             if "brave" not in (p.info["name"] or "").lower():    # not this server (its --profile) or tor.exe
@@ -1343,6 +1344,10 @@ class VRBrowser:
         self.subs_next: list[dict] | None = None      # T3: subtitle tracks of the next "ready" video
         self.phone_ui = "browser"                     # what the phone shows: browser / home / theater / gallery
         self.profile_id = None                        # P1: the profile the phone chose (profiles.py)
+        self.fresh_start = False                      # P3: the next start opens the home page (another person)
+        self.hold_browser = 0                         # P3: >0 = Brave is stopped on purpose (switch / sign-in)
+        self.switch_lock = asyncio.Lock()
+        self.signing = None                           # P3: profile id whose sign-in window is open on the laptop
         self._set_profile_files(None)
         self.desk_game: dict | None = None            # GM2: the laptop game streamed instead of the whole desktop
         self.scr_hwnd: dict[str, int] = {}            # S1: Brave window per target (screen mode as H.264)
@@ -1417,6 +1422,8 @@ class VRBrowser:
     async def _start(self) -> None:
         # never reopen a Tor window's page: the restarted window is the normal profile (real IP, cookies)
         last = self.url if self.url.startswith("http") and not self.tab.tor else ""
+        if self.fresh_start:                         # P3: another person's browser: start at the home page
+            last, self.fresh_start = "", False
         await self.cdp.stop()
         self.tabs.clear()
         self.sess_tab.clear()
@@ -1918,6 +1925,8 @@ class VRBrowser:
         """Restart Brave if it crashes; poll titles/URLs of every window (scripts change them without an event)."""
         while True:
             await asyncio.sleep(1.0)
+            if self.hold_browser:                    # P3: switching person / a sign-in window is open
+                continue
             if not self.cdp.alive:
                 log("[browser] Brave is not running any more; restarting it (windows are reopened as one)")
                 try:
@@ -2376,6 +2385,73 @@ class VRBrowser:
         theater_lib.set_file(folder / "watch.json")
         gallery.set_config(folder / "gallery.json")
 
+    async def switch_browser(self, pid: str) -> None:
+        """P3: restart Brave with this person's own user-data folder (their sign-ins and nothing of the last person)."""
+        global PROFILE
+        import profiles
+        async with self.switch_lock:
+            p = profiles.get(pid)
+            if p is None:
+                return
+            d = profiles.browser_dir(p, MAIN_PROFILE)
+            if d == PROFILE and self.cdp.alive:
+                return
+            self.hold_browser += 1
+            try:
+                async with self.lock:
+                    await self.cdp.stop()
+                PROFILE = d
+                lock_dir(d)
+                warned = False
+                while any(kind == "window" for _, kind in profile_users(d)):
+                    if not warned:
+                        warned = True
+                        await self.toast(f"{p['name']}'s browser is open on the laptop (signing in): close it there")
+                    await asyncio.sleep(1)
+                log(f"[browser] {p['name']!r}: own browser ({'shared' if d == MAIN_PROFILE else d.name + ' of ' + d.parent.name})")
+                self.fresh_start = True
+                await self.start()
+            except Exception as e:
+                log(f"[browser] switching to {p['name']!r} failed: {e!r}")
+            finally:
+                self.hold_browser -= 1
+
+    async def sign_in(self, pid: str) -> str:
+        """P3: a normal (visible) Brave window on the laptop with this person's browser, to sign in to sites.
+        While it is open, a headset on that person's browser waits; it comes back when the window closes."""
+        global PROFILE
+        import profiles
+        p = profiles.get(pid)
+        if p is None:
+            return "unknown profile"
+        if self.signing:
+            return "a sign-in window is already open on the laptop"
+        if not BRAVE.is_file():
+            return "Brave not found"
+        d = profiles.browser_dir(p, MAIN_PROFILE)
+        self.signing = pid
+        self.hold_browser += 1
+        try:
+            if d == PROFILE:
+                await self.toast("Signing in on the laptop: the browser is back when that window closes")
+                async with self.lock:
+                    await self.cdp.stop()
+            lock_dir(d)
+            log(f"[browser] sign-in window for {p['name']!r}")
+            proc = subprocess.Popen([str(BRAVE), f"--user-data-dir={d}", "--no-first-run", "--window-position=80,60",
+                                     "--window-size=1280,860", "--no-default-browser-check", HOME_URL])
+            await asyncio.to_thread(proc.wait)
+            while profile_users(d):                   # Brave can hand over to a child and exit early
+                await asyncio.sleep(1)
+            log(f"[browser] sign-in window for {p['name']!r} closed")
+        finally:
+            self.signing = None
+            self.hold_browser -= 1
+            if not self.hold_browser and not self.cdp.alive:
+                with contextlib.suppress(Exception):
+                    await self.start()
+        return ""
+
     async def _profile_msg(self, client: Client, m: dict) -> None:
         """P1 profiles: list / use (PIN or remembered token) / settings / create / edit / delete (admin only)."""
         import profiles
@@ -2396,6 +2472,7 @@ class VRBrowser:
                 log(f"[profile] {client.ip} is now {p['name']!r}")
             self.profile_id = p["id"]
             self._set_profile_files(p)
+            asyncio.create_task(self.switch_browser(p["id"]))    # P3: this person's own browser
             await client.text({"t": "profile", "action": "use", "ok": True, "profile": profiles.public(p),
                                "tok": profiles.token(p), "settings": p.get("settings") or {},
                                "fresh": not p.get("synced")})
@@ -3487,8 +3564,9 @@ class VRBrowser:
         """GM2: start a laptop game (or go back to it) and stream its window like the Desktop planet."""
         import games
         import laptop_games
+        import profiles
         g = await asyncio.to_thread(games.get, gid)
-        if g is None or g["kind"] != "laptop":
+        if g is None or g["kind"] != "laptop" or gid in profiles.hidden_games(self.profile_id):
             await self.toast("That game is not in the list")
             return
         was_running = laptop_games.alive(gid)
@@ -4002,8 +4080,11 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
             return Response(status_code=403)
         import games
         import laptop_games
+        import profiles
         live = {gid for gid in list(laptop_games.running) if laptop_games.alive(gid)}
-        return JSONResponse({"items": await asyncio.to_thread(games.listing, live)}, headers=nostore)
+        hidden = profiles.hidden_games(vb.profile_id)                 # P3: games hidden for this person
+        items = [g for g in await asyncio.to_thread(games.listing, live) if g["id"] not in hidden]
+        return JSONResponse({"items": items}, headers=nostore)
 
     @app.get("/games/cover/{gid}")
     async def games_cover(gid: str, request: Request):
@@ -4650,6 +4731,8 @@ async def main_async(args) -> int:
     legacy = devices.legacy_key()
     lock_dir(PROFILE)
     lock_dir(CACHE)
+    import profiles
+    profiles.ensure_main_owner()          # P3: the shared browser belongs to the first admin
     # left-over cookie / info files from a crash
     for f in list(CACHE.glob("cookies_*.txt")) + list(CACHE.glob("info_*.json")):   # (info_*: last-resort download)
         f.unlink(missing_ok=True)
@@ -4757,7 +4840,7 @@ def main() -> None:
     ap.add_argument("--no-freeze", action="store_true", help="keep background windows running (no pausing)")
     ap.add_argument("--profile", help="Brave profile folder (default data/browser_profile; for tests)")
     args = ap.parse_args()
-    global HEADLESS, PROFILE, FREEZE, LAPTOP_SOUND, HOME_URL, BRAVE
+    global HEADLESS, PROFILE, MAIN_PROFILE, FREEZE, LAPTOP_SOUND, HOME_URL, BRAVE
     sys.path.insert(0, str(HERE))
     import settings_store
     st = settings_store.load()
@@ -4773,6 +4856,7 @@ def main() -> None:
     FREEZE = not args.no_freeze
     if args.profile:
         PROFILE = Path(args.profile).resolve()
+    MAIN_PROFILE = PROFILE
     with contextlib.suppress(Exception):
         sys.stdout.reconfigure(line_buffering=True, errors="replace")
     sys.path.insert(0, str(HERE))

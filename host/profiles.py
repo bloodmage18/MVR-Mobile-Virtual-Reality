@@ -7,6 +7,10 @@ Each profile has its own folder data/profiles/<id>/ for its Continue Watching (w
 favourites (gallery.json). The first run makes one admin profile "Me" that takes over the lists that existed
 before profiles (data/cache/watch.json, data/gallery.json).
 
+P3: every profile has its own browser (Brave user-data folder data/profiles/<id>/browser, signed out at first):
+the profile with "browser": "main" keeps the shared folder from before (data/browser_profile and its sign-ins).
+"hidden_games": game ids that profile does not see (all games show by default).
+
 The phone remembers the profile it uses with a token: HMAC(secret, id:pv). Changing the PIN bumps "pv", so
 phones that remembered the old PIN must enter the new one. A PIN is 4 digits, stored as a salted PBKDF2 hash;
 5 wrong tries lock that profile for 60 s.
@@ -121,6 +125,34 @@ def _hash_pin(pin: str, salt: str) -> str:
 
 def valid_pin(pin) -> bool:
     return isinstance(pin, str) and re.fullmatch(r"\d{4}", pin) is not None
+
+
+def ensure_main_owner() -> None:
+    """P3: the browser folder from before P3 (its sign-ins) belongs to one profile: the first admin."""
+    d = _load()
+    if d["profiles"] and not any(q.get("browser") == "main" for q in d["profiles"]):
+        first_admin()["browser"] = "main"
+        _save()
+
+
+def browser_dir(p: dict, main: Path) -> Path:
+    """The Brave user-data folder of this profile (main = the shared one from before P3)."""
+    ensure_main_owner()
+    return main if p.get("browser") == "main" else dir_of(p["id"]) / "browser"
+
+
+def hidden_games(pid) -> set:
+    p = get(pid)
+    return set(p.get("hidden_games") or []) if p else set()
+
+
+def set_hidden_games(pid, ids) -> str:
+    p = get(pid)
+    if p is None:
+        return "unknown profile"
+    p["hidden_games"] = sorted({str(x)[:60] for x in (ids or []) if str(x).strip()})[:200]
+    _save()
+    return ""
 
 
 def use(pid, pin=None, tok=None) -> tuple[dict | None, str]:

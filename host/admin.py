@@ -203,7 +203,7 @@ def state(ctx: Ctx) -> dict:
                    "encoders": getattr(vb, "encoders_desc", ""), "ytdlp": ctx.ytdlp},
         "phones": phones, "mode": vb.mode, "ui": vb.phone_ui,
         "tab": {"title": tab.title, "url": tab.url, "tor": tab.tor} if tab else None, "tabs": tabs, "video": video,
-        "laptop": lap, "profile": profiles.public(cur) if cur else None,
+        "laptop": lap, "profile": profiles.public(cur) if cur else None, "signing": vb.signing,
         "code": {"code": code["code"], "left": int(code["until"] - time.monotonic())} if code else None,
     }
 
@@ -396,6 +396,8 @@ def build(ctx: Ctx):
             q["watch"] = len(_read_json(folder / "watch.json", []) or [])
             q["favs"] = len((_read_json(folder / "gallery.json", {}) or {}).get("folders") or [])
             q["created"] = p.get("created")
+            q["browser"] = "shared" if p.get("browser") == "main" else "own"
+            q["hidden_games"] = p.get("hidden_games") or []
             out.append(q)
         return JSONResponse({"profiles": out, "current": vb.profile_id, "colors": profiles.COLORS}, headers=nostore)
 
@@ -427,12 +429,37 @@ def build(ctx: Ctx):
         profiles._save()
         return JSONResponse({"ok": True})
 
+    @app.post("/api/profiles/{pid}/signin")
+    async def prof_signin(pid: str, request: Request):
+        """P3: open this person's browser in a normal window on the laptop to sign in to sites."""
+        if not ok(request):
+            return deny()
+        import profiles
+        if profiles.get(pid) is None:
+            return JSONResponse({"ok": False, "why": "unknown profile"})
+        if vb.signing:
+            return JSONResponse({"ok": False, "why": "a sign-in window is already open on the laptop"})
+        asyncio.create_task(vb.sign_in(pid))
+        return JSONResponse({"ok": True})
+
+    @app.put("/api/profiles/{pid}/games")
+    async def prof_games(pid: str, request: Request):
+        """P3: the games this person does not see."""
+        if not ok(request):
+            return deny()
+        import profiles
+        why = profiles.set_hidden_games(pid, (await body(request)).get("hidden"))
+        if not why and pid == vb.profile_id:
+            await vb.broadcast({"t": "games", "changed": True})
+        return JSONResponse({"ok": not why, "why": why})
+
     @app.delete("/api/profiles/{pid}")
     async def prof_delete(pid: str, request: Request):
         if not ok(request):
             return deny()
         import profiles
-        why = "it is in use on the headset now: switch profile there first" if pid == vb.profile_id else profiles.delete(pid)
+        why = ("it is in use on the headset now: switch profile there first" if pid == vb.profile_id
+               else "its sign-in window is open on the laptop" if pid == vb.signing else profiles.delete(pid))
         return JSONResponse({"ok": not why, "why": why})
 
     # ---------------------------------------------------------------- library

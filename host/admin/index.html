@@ -528,6 +528,13 @@ details.adv[open] summary .i{transform:rotate(90deg)}
 .game .cover .gn{font:800 20px/1.1 var(--font-d);text-align:center;padding:0 12px;text-shadow:0 2px 12px rgba(0,0,0,.5)}
 .game .meta .t{font-weight:600;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .game.bad .cover{filter:grayscale(1) brightness(.5)}
+.game.hid .cover{filter:grayscale(1) brightness(.4)}
+.game.hid .meta .t{opacity:.5}
+.game .vis[aria-pressed="false"]{color:var(--warn)}
+.person .signing{font-size:12px;color:var(--warn);line-height:1.35}
+.person .acts{flex-wrap:wrap;justify-content:center}
+.game .kind{white-space:nowrap}
+.game .cover .chip svg{width:14px;height:14px;flex:none}
 .note{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:rgba(95,227,255,.06);border:1px solid rgba(95,227,255,.2);color:var(--muted);font-size:13px;margin-bottom:var(--s3)}
 .note svg{color:var(--accent-2);margin-top:1px}
 .empty{padding:var(--s5);border-radius:18px;border:1px dashed var(--line-2);color:var(--muted);text-align:center}
@@ -636,7 +643,7 @@ const P = {
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   keyboard:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/>',
   copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>', power:'<path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/>',
-  send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>', private:'<path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.5M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4.2-1.1"/>',
+  send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>', eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', signin:'<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>', private:'<path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.5M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4.2-1.1"/>',
   window:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>', warn:'<path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', headset:'<path d="M2.5 9.5a3 3 0 0 1 3-3h13a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-3.2l-1.8-2.2h-3l-1.8 2.2H5.5a3 3 0 0 1-3-3z"/>',
   mute:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/>', full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
@@ -996,7 +1003,7 @@ function areaSignature() {
   switch (S.area) {
     case "watch": return JSON.stringify([show().key, show().title, st.mode, (st.video || {}).title, connected(), S.lib.watch.length, S.libFor]);
     case "browse": return JSON.stringify([(st.tabs || []).map((t) => [t.id, t.title, t.active, t.tor]), st.mode, show().key, connected(), (st.tab || {}).url]);
-    case "family": return JSON.stringify([S.profiles, S.phones, (inHeadset() || {}).id]);
+    case "family": return JSON.stringify([S.profiles, S.phones, (inHeadset() || {}).id, st.signing]);
     case "settings": return JSON.stringify([S.settings, st.server && st.server.ytdlp]);
     default: return "";
   }
@@ -1119,15 +1126,17 @@ function viewLibrary(a) {
             ${f.ok ? "" : `<button class="btn sm" data-act="fFind" data-i="${i}">Find it</button>`}
             <span class="spacer"></span><button class="btn sm icon danger" data-act="fRemove" data-i="${i}" aria-label="Remove folder">${ic("trash")}</button></div></div></div>`).join("")}
       <button class="add-tile" data-act="fAdd"><div><div class="plus">${ic("plus")}</div><b>Add a folder</b><div class="faint" style="font-size:12.5px">Photos, comics, videos…</div></div></button></div>`;
-  const games = S.lib.builtin.concat(S.lib.games);
+  const games = S.lib.builtin.concat(S.lib.games), hidden = new Set(who.hidden_games || []);
   const gl = `<div class="games">${games.map((g, i) => {
       const own = !g.builtin, idx = own ? S.lib.games.indexOf(g) : -1, laptop = !!g.exe;
       const cover = g.id ? `<img src="${esc(img("/api/library/cover?id=" + encodeURIComponent(g.id)))}" alt="" onerror="this.remove()">` : "";
-      return `<div class="game ${g.ok ? "" : "bad"}"><div class="cover"><span class="gn">${esc(g.name)}</span>${cover}
+      const hid = !!g.id && hidden.has(g.id);
+      return `<div class="game ${g.ok ? "" : "bad"} ${hid ? "hid" : ""}"><div class="cover"><span class="gn">${esc(g.name)}</span>${cover}
           <span class="chip kind">${ic(laptop ? "monitor" : "globe")} ${laptop ? "Laptop game" : g.builtin ? "Built in" : "Web game"}</span>
           ${g.ok && laptop && g.id ? `<div class="play">${g.running ? `<button class="btn danger" style="width:100%" data-act="gClose" data-id="${esc(g.id)}">${ic("stop")} Close</button>` : `<button class="btn pri" style="width:100%" data-act="gPlay" data-id="${esc(g.id)}">${ic("play")} Play in the headset</button>`}</div>` : ""}
         </div><div class="meta"><span class="t" title="${esc(g.exe || g.dir)}">${esc(g.name)}</span>
-          ${!g.ok ? `<span class="chip warn">${ic("warn")}</span>` : !laptop ? `<span class="faint" style="font-size:11.5px">Games planet</span>` : ""}
+          ${hid ? `<span class="faint" style="font-size:11.5px">Hidden</span>` : !g.ok ? `<span class="chip warn">${ic("warn")}</span>` : !laptop ? `<span class="faint" style="font-size:11.5px">Games planet</span>` : ""}
+          ${g.id ? `<button class="btn ghost sm icon vis" data-act="gVis" data-id="${esc(g.id)}" aria-pressed="${!hid}" aria-label="${hid ? "Hidden from" : "Shown to"} ${esc(who.name)}" title="${hid ? "Hidden from " + esc(who.name) + ": click to show" : "Shown to " + esc(who.name) + ": click to hide"}">${ic(hid ? "private" : "eye")}</button>` : ""}
           ${own ? `<button class="btn ghost sm icon" data-act="gEdit" data-i="${idx}" aria-label="Edit ${esc(g.name)}">${ic("edit")}</button>` : ""}</div></div>`;
     }).join("")}
     <button class="add-tile" data-act="gAdd" style="min-height:0"><div><div class="plus">${ic("plus")}</div><b>Add a game</b><div class="faint" style="font-size:12.5px">A laptop game or a web game</div></div></button></div>`;
@@ -1135,25 +1144,27 @@ function viewLibrary(a) {
     <div class="lib-head"><div><div class="eyebrow">Library of</div><div style="font:650 20px var(--font-d)">${esc(who.name)}</div></div><span class="spacer"></span>${pp}</div>
     <div class="sec"><div class="sec-h"><div><h2>Continue watching</h2><p>Picks up where ${esc(who.name)} left off in the Theater${canResume ? "" : cur ? ". To resume, " + esc(who.name) + " must be in the headset." : "."}</p></div></div>${cw}</div>
     <div class="sec"><div class="sec-h"><div><h2>Gallery</h2><p>Folders on this laptop that show in ${esc(who.name)}'s Gallery, in this order.</p></div></div>${fl}</div>
-    <div class="sec"><div class="sec-h"><div><h2>Games</h2><p>For everyone. Laptop games stream into the headset; play with the Xbox controller.</p></div></div>${gl}</div>
+    <div class="sec"><div class="sec-h"><div><h2>Games</h2><p>Laptop games stream into the headset; play with the Xbox controller. The eye shows or hides a game for ${esc(who.name)}.</p></div></div>${gl}</div>
   </div>`;
 }
 
 /* ---- Family ---- */
 function viewFamily(a) {
-  const cur = inHeadset();
+  const cur = inHeadset(), signing = (S.st || {}).signing;
   const people = `<div class="people">${S.profiles.map((p) => `<div class="person ${cur && cur.id === p.id ? "in" : ""}">
       ${avHTML(p, "md")}<div class="nm">${esc(p.name)}</div>
-      <div class="tags">${cur && cur.id === p.id ? `<span class="chip ok">${ic("headset")} In the headset</span>` : ""}${p.admin ? `<span class="chip vio">${ic("crown")} Grown-up</span>` : ""}${p.pin ? `<span class="chip">${ic("lock")} PIN</span>` : ""}</div>
+      <div class="tags">${cur && cur.id === p.id ? `<span class="chip ok">${ic("headset")} In the headset</span>` : ""}${p.admin ? `<span class="chip vio">${ic("crown")} Grown-up</span>` : ""}${p.pin ? `<span class="chip">${ic("lock")} PIN</span>` : ""}<span class="chip" title="${p.browser === "shared" ? "Uses the browser (and its sign-ins) from before profiles" : "Has a browser of their own: sign-ins are theirs only"}">${ic("globe")} ${p.browser === "shared" ? "Main browser" : "Own browser"}</span></div>
       <div class="faint" style="font-size:12px">${p.watch || 0} to continue · ${p.favs ? p.favs + " folders" : "standard folders"}</div>
       <div class="acts"><button class="btn sm" data-act="editProfile" data-id="${esc(p.id)}">${ic("edit")} Edit</button>
-        <button class="btn sm" data-act="land" data-id="library" data-lib="${esc(p.id)}">${ic("books")} Library</button></div></div>`).join("")}
+        <button class="btn sm" data-act="land" data-id="library" data-lib="${esc(p.id)}">${ic("books")} Library</button>
+        <button class="btn sm" data-act="signIn" data-id="${esc(p.id)}" ${signing ? "disabled" : ""} title="Opens ${esc(p.name)}'s browser on this laptop to sign in to YouTube, Netflix…">${ic("signin")} Sign in…</button></div>
+      ${signing === p.id ? `<div class="signing">${ic("clock")} ${esc(p.name)}'s browser is open on this laptop. Sign in to the sites, then close that Brave window.</div>` : ""}</div>`).join("")}
     <button class="add-tile" data-act="addProfile" style="min-height:0"><div><div class="plus">${ic("plus")}</div><b>Add a person</b></div></button></div>`;
   const phones = S.phones.map((d) => `<div class="item">${d.online ? `<span class="dotlive"></span>` : `<span class="dotoff"></span>`}${ic(d.legacy ? "warn" : "phone")}
       <div class="grow"><div class="t">${esc(d.legacy ? "Old shared key" : d.name)}</div><div class="s">${d.legacy ? "Anyone with the old address can still connect. Turn it off once every phone is paired." : (d.online ? "Connected now" : "Last seen " + ago(d.seen))}</div></div>
       ${d.legacy ? `<button class="btn sm danger" data-act="revoke" data-id="${esc(d.id)}">Turn off</button>` : `<button class="btn ghost sm icon" data-act="renamePhone" data-id="${esc(d.id)}" aria-label="Rename">${ic("edit")}</button><button class="btn ghost sm icon" data-act="revoke" data-id="${esc(d.id)}" aria-label="Remove access">${ic("trash")}</button>`}</div>`).join("");
   return areaHead(a) + `<div class="wrap stack">
-    <div><div class="sec-h"><div><h2>Who uses the headset</h2><p>Each person has their own settings, Continue Watching and Gallery. A PIN keeps a profile private.</p></div></div>${people}</div>
+    <div><div class="sec-h"><div><h2>Who uses the headset</h2><p>Each person has their own browser (their own sign-ins), settings, Continue Watching and Gallery. A PIN keeps a profile private.</p></div></div>${people}</div>
     <div class="cols">
       <div class="card"><div class="card-h"><div><h2>Phones</h2><p class="hint" style="margin:0">Phones that may connect to this laptop.</p></div><div class="right"><button class="btn pri sm" data-act="pair">${ic("qr")} Pair a phone</button></div></div>
         <div class="list">${phones || `<div class="empty">No phones yet.</div>`}</div></div>
@@ -1524,6 +1535,20 @@ const A = {
   newWin: (b) => remote("new_window", {}, "New window", b), newTor: (b) => remote("new_tor", {}, "Private window (Tor) opening", b),
   resume: (b) => remote("theater_play", {key: b.dataset.key}, "Resuming in the headset", b),
   forget: async (b) => { await api("DELETE", `/api/library/watch?profile=${encodeURIComponent(S.libFor)}&key=${encodeURIComponent(b.dataset.key)}`); toast("Removed from Continue Watching"); await loadLibrary(); renderArea(true); },
+  signIn: async (b) => {
+    const p = prof(b.dataset.id) || {name: "?"}, cur = inHeadset();
+    const r = await api("POST", `/api/profiles/${encodeURIComponent(b.dataset.id)}/signin`);
+    if (!r.ok) return toast("Could not open the browser", r.why || "", "warn", "warn");
+    toast(`${p.name}'s browser is open on the laptop`, cur && cur.id === b.dataset.id ? "Sign in, then close it. The headset browser waits until then." : "Sign in to the sites, then close it.", "signin");
+  },
+  gVis: async (b) => {
+    const pid = S.libFor, p = prof(pid); if (!p) return;
+    const h = new Set(p.hidden_games || []), id = b.dataset.id;
+    h.has(id) ? h.delete(id) : h.add(id);
+    const r = await api("PUT", `/api/profiles/${encodeURIComponent(pid)}/games`, {hidden: [...h]});
+    if (!r.ok) return toast("Couldn't save", r.why || "", "warn", "warn");
+    p.hidden_games = [...h]; renderArea(true);
+  },
   libFor: async (b) => { S.libFor = b.dataset.id; await loadLibrary(); renderArea(true); },
   fAdd: async () => { const p = await pick("folder"); if (!p) return; if (S.lib.folders.some((f) => f.path.toLowerCase() === p.toLowerCase())) { toast("That folder is already there"); return; }
     await saveFolders(S.lib.folders.concat([{path: p}])); toast("Folder added", base(p)); },

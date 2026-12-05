@@ -5,6 +5,8 @@ Browse with the Xbox controller. When a video starts, the browser fades away and
 the phone: normal videos on a big curved cinema screen, 360 and VR180 videos all around you. B takes you back.
 
 The browser is Brave, running hidden on the laptop with its own profile, so you sign in once and stay signed in.
+Each person (profile) has a browser of their own: their sign-ins are theirs only. Choosing a person in the headset
+switches to their browser (it starts on the home page).
 It is a real Brave window parked off the edge of the screen (not on the taskbar): you may see it flash for a
 moment when the server starts. Don't minimise or close it from the Task Manager while you browse.
 
@@ -15,6 +17,8 @@ moment when the server starts. Don't minimise or close it from the Task Manager 
 3. Close that Brave window. You stay signed in from now on.
 
 Do this again only if a site logs you out. The server and the sign-in window can't run at the same time.
+This signs in the first grown-up's browser. For anyone else, use **Sign in…** on their card in the desktop app's
+Family planet while MVR runs (close that window when done).
 
 ## 2. Start
 
@@ -45,8 +49,8 @@ pairing a phone and the first profile.
 |---|---|
 | Watch | What is playing (progress, Stop), open a link in the headset browser, play the page's video in VR, Continue Watching of the person in the headset (resume in the headset) |
 | Browse | Drive the headset browser: address bar, back / forward / reload / home, type into the clicked field, keys (Esc, arrows, play, full screen ...), the live picture, windows (show, close, new, Tor) |
-| Library | Per person: Continue Watching (thumbnails, resume, remove), Gallery folders (photo stacks, add with a folder picker, order, remove, find a missing one) and games (covers, play / close a laptop game, add a laptop game (.exe) or a web game folder) |
-| Family | People (add, edit name / colour / grown-up / PIN, reset settings, delete), phones (pair with a QR code, rename, remove, turn off the old shared key), house rules (coming soon) |
+| Library | Per person: Continue Watching (thumbnails, resume, remove), Gallery folders (photo stacks, add with a folder picker, order, remove, find a missing one) and games (covers, play / close a laptop game, add a laptop game (.exe) or a web game folder, the eye shows or hides a game for that person) |
+| Family | People (add, edit name / colour / grown-up / PIN, reset settings, delete, **Sign in…** to sites in that person's own browser), phones (pair with a QR code, rename, remove, turn off the old shared key), house rules (coming soon) |
 | Settings | Home page and page size (at once); browser sound on the laptop, open the app at start, tray icon, Brave's path (next start); yt-dlp version and **Update**; Stop MVR; Advanced: encoders, addresses and the live log (filter, follow, copy) |
 
 Settings are kept in `data/settings.json`; command-line options still win. `start.bat --no-app` starts without the
