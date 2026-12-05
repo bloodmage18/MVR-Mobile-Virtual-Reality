@@ -11,7 +11,7 @@ Quick start (from the project folder):
 
 Video sources:  off | test (ffmpeg pattern) | game (the game window itself, recommended) | desktop (GDI screen region) | dda
                 | push (the game sends its own frames instead of window capture, see docs/GPU_NVIDIA.md)
-Encoders:       qsv (Intel Quick Sync on the UHD 620, low CPU) | x264 (CPU fallback)
+Encoders:       auto (default: the best one that works here, see encoders.py) | qsv | nvenc | amf | mf | x264
                 Note: the GeForce MX130 has no NVENC, so h264_nvenc will not work on this laptop.
 """
 
@@ -136,9 +136,11 @@ def find_game_window(title_prefix: str) -> tuple[int, str]:
     return int(best), text(best)
 
 
-def ffmpeg_command(a: argparse.Namespace, zero_copy: bool = False) -> list[str]:
-    """zero_copy: window capture stays on the Intel GPU into Quick Sync (--video game + qsv only;
-    ~90% less ffmpeg CPU). Returns the normal command when zero-copy can't be set up."""
+def ffmpeg_command(a: argparse.Namespace, enc: str, zero_copy: bool = False) -> list[str]:
+    """enc: an encoders.py name (qsv, nvenc, amf, mf, x264). zero_copy: window capture stays on the Intel
+    GPU into Quick Sync (--video game + qsv only; ~90% less ffmpeg CPU). Returns the normal command when
+    zero-copy can't be set up."""
+    import encoders
     ffmpeg = find_ffmpeg()
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found. Install it with:  winget install Gyan.FFmpeg  (then reopen the terminal)")
@@ -149,7 +151,7 @@ def ffmpeg_command(a: argparse.Namespace, zero_copy: bool = False) -> list[str]:
     gop = str(a.fps)  # one keyframe per second → fast recovery after dropped frames
     bitrate = a.bitrate
 
-    if zero_copy and a.video == "game" and a.encoder == "qsv":
+    if zero_copy and a.video == "game" and enc == "qsv":
         import qsv_capture
         hwnd, title = find_game_window(a.title)
         zc = qsv_capture.zero_copy_input(ffmpeg, f"gfxcapture=hwnd={hwnd}:capture_cursor=0:max_framerate={fps}",
@@ -191,15 +193,8 @@ def ffmpeg_command(a: argparse.Namespace, zero_copy: bool = False) -> list[str]:
     else:
         raise ValueError(a.video)
 
-    if a.encoder == "qsv":
-        cmd += ["-vf", f"{vf_prefix}scale={w}:{h},format=nv12",
-                "-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main",
-                "-bf", "0", "-g", gop, "-async_depth", "1",
-                "-b:v", bitrate, "-maxrate", bitrate]
-    else:
-        cmd += ["-vf", f"{vf_prefix}scale={w}:{h},format=yuv420p",
-                "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "main",
-                "-bf", "0", "-g", gop, "-b:v", bitrate, "-maxrate", bitrate, "-bufsize", bitrate]
+    cmd += ["-vf", f"{vf_prefix}scale={w}:{h},format={encoders.pix_fmt(enc)}",
+            *encoders.args(enc, a.fps, bitrate)]
 
     # FLV gives exact per-frame framing + keyframe flags, so frames go out as soon as they're encoded
     cmd += ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
@@ -275,18 +270,33 @@ async def stream_video(ws: WebSocket) -> None:
         loop.call_soon_threadsafe(deliver, kind, payload)
 
     global ZERO_COPY_OK
-    attempts = [True, False] if ZERO_COPY_OK and ARGS.video == "game" and ARGS.encoder == "qsv" else [False]
+    import encoders
+    # Encoders to try, best first: --encoder auto = every working one (encoders.py), else just the one asked
+    # for. Quick Sync on --video game is tried zero-copy first. One that gives no picture is skipped for the
+    # rest of this run (so the next phone connection starts with one that works).
+    chain = [e for e in (ENCODERS if ARGS.encoder == "auto" else [ARGS.encoder]) if e not in BAD_ENCODERS]
+    attempts = []
+    for enc in chain:
+        if enc == "qsv" and ZERO_COPY_OK and ARGS.video == "game":
+            attempts.append((enc, True))
+        attempts.append((enc, False))
+    if not attempts:
+        msg = "no working H.264 encoder found (try --encoder x264 to see ffmpeg's error)"
+        print(f"\n[video] {msg}")
+        await ws.send_text(json.dumps({"error": msg}))
+        return
     proc = None
     try:
-        for zero_copy in attempts:
+        for enc, zero_copy in attempts:
             try:
-                cmd = ffmpeg_command(ARGS, zero_copy=zero_copy)
+                cmd = ffmpeg_command(ARGS, enc, zero_copy=zero_copy)
             except RuntimeError as e:
                 print(f"\n[video] {e}")
                 await ws.send_text(json.dumps({"error": str(e)}))
                 return
 
-            print(f"\n[video] starting: {ARGS.video} {ARGS.size[0]}x{ARGS.size[1]}@{ARGS.fps} via {ARGS.encoder}")
+            print(f"\n[video] starting: {ARGS.video} {ARGS.size[0]}x{ARGS.size[1]}@{ARGS.fps} via {encoders.NAMES[enc]}"
+                  f"{' (zero-copy)' if zero_copy else ''}")
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, bufsize=0)
             threading.Thread(target=flv_reader, args=(proc, emit), daemon=True).start()
             t0 = time.perf_counter()
@@ -297,7 +307,8 @@ async def stream_video(ws: WebSocket) -> None:
                     print(f"\n[video] ffmpeg stopped (exit code {proc.poll()})")
                     break
                 await ws.send_bytes(msg)
-                got_any = True
+                if msg[0] == MSG_KEY:
+                    got_any = True                 # a real picture, not just the stream header
                 state["sent"] += 1
                 if time.perf_counter() - t0 >= 5:
                     print(f"\n[video] sent {state['sent'] / (time.perf_counter() - t0):.1f} fps, "
@@ -306,9 +317,12 @@ async def stream_video(ws: WebSocket) -> None:
             proc.kill()
             if got_any:
                 break
-            if zero_copy:      # never produced a frame: use the normal chain from now on
+            if zero_copy:      # never produced a picture: use the normal chain from now on
                 ZERO_COPY_OK = False
                 print("\n[video] zero-copy capture did not start; using the normal capture chain")
+            else:
+                BAD_ENCODERS.add(enc)
+                print(f"\n[video] {encoders.NAMES[enc]} gave no picture; trying the next encoder")
     except Exception:  # disconnect, keepalive timeout, closed socket
         print("\n[video] phone disconnected")
     finally:
@@ -421,6 +435,8 @@ NO_CACHE = {"Cache-Control": "no-store"}
 ACCESS_KEY: str | None = None
 VIDEO_WS = None      # only one video viewer at a time (each one costs an ffmpeg + encoder)
 ZERO_COPY_OK = True  # --video game + qsv: capture stays on the Intel GPU (off after one failure or with --no-zero-copy)
+ENCODERS: list[str] = ["qsv", "x264"]   # working H.264 encoders, best first (encoders.py, detected at start-up)
+BAD_ENCODERS: set[str] = set()          # gave no picture this run
 
 
 def _key_ok(conn) -> bool:
@@ -586,7 +602,9 @@ def main() -> None:
     ap.add_argument("--video", choices=["off", "test", "game", "push", "desktop", "dda"], default="off")
     ap.add_argument("--push-port", type=int, default=9102,
                     help="TCP port the game pushes raw frames to with --video push")
-    ap.add_argument("--encoder", choices=["qsv", "x264"], default="qsv")
+    ap.add_argument("--encoder", choices=["auto", "qsv", "nvenc", "amf", "mf", "x264"], default="auto",
+                    help="H.264 encoder: auto = the best one that works on this machine (Intel Quick Sync, NVIDIA "
+                         "NVENC, AMD AMF, Windows Media Foundation, then CPU x264)")
     ap.add_argument("--no-zero-copy", action="store_true",
                     help="--video game: copy frames through the CPU like before (if zero-copy shows wrong colours)")
     ap.add_argument("--size", type=lambda s: parse_pair(s, "x"), default=(1600, 720),
@@ -599,8 +617,12 @@ def main() -> None:
     ap.add_argument("--wifi", action="store_true",
                     help="no cable: serve HTTPS on the home Wi-Fi (default port 8444) with the phone_host certificate")
     ARGS = ap.parse_args()
-    global ZERO_COPY_OK
+    global ZERO_COPY_OK, ENCODERS
     ZERO_COPY_OK = not ARGS.no_zero_copy
+    if ARGS.video != "off" and ARGS.encoder == "auto" and find_ffmpeg():
+        import encoders
+        ENCODERS = encoders.available(find_ffmpeg())
+        print(f"H.264 encoders on this machine: {encoders.describe(ENCODERS)}")
     if ARGS.wifi and ARGS.port == 8080:
         ARGS.port = 8444
 

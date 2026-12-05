@@ -175,3 +175,55 @@ The owner reported the A08 looking much worse than the iPhone. Checked in perf.l
 3. **Desktop planet and game stream:** check the colours look right (no grey blacks). If anything is wrong, run the bridge with `--no-zero-copy`. The Desktop planet falls back by itself only if no frames arrive.
 4. **Brave memory:** watch `brave_mb` over a 25-minute session (it was 1.0 → 2.4 GB).
 5. **Where laptop CPU goes:** read `srv_cpu`, `ff_cpu`, `kids` and `other` in perf.log.
+
+## Screen mode as H.264: feasibility (2026-12-05) [TEST]
+
+"Screen mode" streams the Brave page to the phone as a CDP JPEG screencast. Phone logs: iPhone JPEG decode 22 ms/frame on Wi-Fi, about 75 ms when hot (13 fps on 2026-11-22); Brave 40–45% of the laptop encoding JPEGs during a site video.
+
+**Test:** an isolated Brave (temp profile, the server's flags, window parked at x=-4000, 1400×900, zoom 1.25) playing a 60 fps test video, 10 s each:
+
+| | CDP JPEG screencast (today) | Window capture → zero-copy → h264_qsv |
+|---|---|---|
+| Frames | 59.6 fps, ~40 KB JPEG each | 58 fps (580 in 10 s), H.264 |
+| Brave CPU | 17.5% of the laptop | 5.6% |
+| ffmpeg CPU | – | 2.5% |
+| Phone decode | JPEG on the main thread | hardware H.264 (WebCodecs, as Desktop/Games) |
+
+**Findings for building it:**
+- `gfxcapture` captures the **off-screen** Brave window with real content (it doesn't need to be on screen; it must not be minimised, which the server already ensures).
+- **Crop to the page:** the window includes tabs, the address bar and info bars. Use the rectangle of the `Chrome_RenderWidgetHostHWND` child window relative to the top window's client area. `innerHeight`/`outerHeight` from the page are unreliable off-screen (gave 2 px).
+- **Measure DPI-aware** (`SetThreadDpiAwarenessContext(-4)`): at 125% scaling, unaware calls return scaled sizes (crop 137 instead of 171) and leave a strip of the info bar.
+- The page area is 1750×931 real pixels here, so H.264 can also go **above** the screencast's 1280×720 cap.
+- Keep the page's aspect ratio (scale with `vpp_qsv` to a width, height to match).
+- Open: tab switches, Tor windows, pop-ups and resizes must update the hwnd and crop; CDP input stays as it is.
+
+## Single-GPU and other-vendor machines (2026-12-05)
+
+What happens on a machine without this laptop's Intel + NVIDIA pair:
+
+| Machine | Rendering (Godot / Brave) | Window capture | H.264 encode |
+|---|---|---|---|
+| **Intel only** (most laptops) | Fine | Fine; zero-copy works (adapter probe finds index 0) | Quick Sync: fine |
+| **NVIDIA only**, or Intel iGPU disabled (common on desktops) | Fine | Fine (`gfxcapture` is vendor-neutral) | **No Quick Sync.** Zero-copy is skipped automatically; then see below |
+| **AMD only** | Fine | Fine | **No Quick Sync**, same as above |
+
+- **VR browser server:** Desktop/Games try `qsv_zc → qsv → x264`, transcodes try `qsv_hw → qsv → x264`. They work everywhere, but non-Intel machines end up on **CPU x264**, which is heavy at 1080p.
+- **Bridge (`hmd_bridge.py`):** **no automatic fallback.** With `--encoder qsv` (the default) and no Quick Sync, ffmpeg fails, the bridge never switches to x264, and the phone keeps reconnecting with no picture. `--encoder x264` has to be passed by hand.
+- **ffmpeg 9.0.2 here also has `h264_nvenc`, `h264_amf` and `h264_mf`** (Media Foundation, any vendor). NVENC/AMF can't load on this laptop. `h264_mf` encodes in its default mode; its forced-hardware low-latency mode gave 0 frames in a first try (input format to check).
+- `tools/nvidia_vulkan_icd.ps1` / `start_hmd_nvidia.bat` are harmless elsewhere: no NVIDIA means no extra Vulkan driver, and `--gpu-index 0` is the only GPU.
+
+**Encoder auto-detect (built 2026-12-05) [TEST]:** `bridge/encoders.py`, used by the bridge and the VR browser server.
+- **Order:** Quick Sync → NVIDIA NVENC → AMD AMF → Windows Media Foundation → CPU x264. Each one encodes 5 test frames once per run (2.6 s here); only those that succeed are used. On this laptop: Quick Sync, Media Foundation, x264.
+- **Untested:** the NVENC and AMF settings come from the ffmpeg docs; this laptop can't run either. If their options were wrong, the probe would drop them.
+- **Bridge:** `--encoder auto` (new default). Tries each working encoder, Quick Sync zero-copy first for `--video game`. An encoder that gives no keyframe is skipped for the rest of the run. `--encoder qsv|nvenc|amf|mf|x264` forces one. The start-up line prints what was found.
+- **Server:** Desktop/Games try `qsv_zc → qsv → mf → x264` here (`mf → x264` without Quick Sync). Conversions try `qsv_hw → qsv → nvenc/amf → x264`, **never Media Foundation**: in fragmented MP4 its H.264 comes out unreadable ("No start code", even with `+global_header`), while in FLV (live streams) it is fine. The probe runs in the background at server start.
+- **`CRP_ENCODERS=mf,x264`** (environment variable) limits the list, to mimic a machine without Quick Sync.
+
+| Bridge, `--video game`, fake phone | Encoder used | Delivered | ffmpeg CPU |
+|---|---|---|---|
+| This laptop, auto | Quick Sync zero-copy | 57 fps (up to 59.8 steady) | 1.7% |
+| `CRP_ENCODERS=mf,x264` (no Quick Sync) | Media Foundation | 43 fps (40–46) | 12.1% |
+| `CRP_ENCODERS=x264` (no hardware) | x264 | 47 fps (45–50) | 17.1% |
+| Probe "finds" NVENC but it fails on the stream | NVENC → x264 automatically | first picture 1.4 s; next connection skips NVENC (0.6 s) | – |
+
+Media Foundation on the CPU-copy path runs slower than Quick Sync zero-copy (40–46 fps vs 55–60) and uses more CPU, but still less than x264 here. On machines with NVIDIA or AMD, NVENC/AMF are tried first.

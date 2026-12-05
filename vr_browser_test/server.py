@@ -1046,8 +1046,8 @@ def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None) -> 
     (Not Desktop Duplication: that fails with "Selected output not supported" when ffmpeg runs on the
     NVIDIA GPU of this hybrid laptop while the screen is on the Intel one.)
     qsv_zc = the capture stays on the Intel GPU into Quick Sync (~90% less ffmpeg CPU, 2026-11-21);
-    qsv = the frames go through the CPU, the Intel GPU encodes; x264 = CPU fallback.
-    ws_desktop tries them in that order and moves on when one gives no frames."""
+    other names (encoders.py) = the frames go through the CPU to that encoder (qsv, nvenc, amf, mf, x264).
+    ws_desktop tries desk_encoder_chain() in order and moves on when one gives no frames."""
     base = [ffmpeg, "-hide_banner", "-loglevel", "error", "-fflags", "nobuffer", "-flags", "low_delay"]
     src = source or f"gfxcapture=monitor_idx=0:capture_cursor=1:max_framerate={DESK_FPS}"   # GM2: a game window
     tail = ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
@@ -1059,17 +1059,20 @@ def desktop_ffmpeg_cmd(ffmpeg: str, encoder: str, source: str | None = None) -> 
         return base + zc + ["-c:v", "h264_qsv", "-preset", "veryfast", "-profile:v", "main", "-bf", "0",
                             "-g", str(DESK_FPS), "-async_depth", "1", "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE,
                             *qsv_capture.RANGE_FIX] + tail
+    import encoders
     cmd = base + ["-f", "lavfi", "-i", src]
-    scale = "scale='min(1920,iw)':-2"
-    if encoder == "qsv":
-        cmd += ["-vf", f"hwdownload,format=bgra,{scale},format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
-                "-profile:v", "main", "-bf", "0", "-g", str(DESK_FPS), "-async_depth", "1",
-                "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE]
-    else:
-        cmd += ["-vf", f"hwdownload,format=bgra,{scale},format=yuv420p", "-c:v", "libx264", "-preset", "ultrafast",
-                "-tune", "zerolatency", "-profile:v", "main", "-bf", "0", "-g", str(DESK_FPS),
-                "-b:v", DESK_BITRATE, "-maxrate", DESK_BITRATE, "-bufsize", DESK_BITRATE]
-    return cmd + ["-an", "-f", "flv", "-flvflags", "no_duration_filesize", "-flush_packets", "1", "pipe:1"]
+    # any other encoders.py name (qsv, nvenc, amf, mf, x264): the frames go through the CPU to the encoder
+    cmd += ["-vf", f"hwdownload,format=bgra,scale='min(1920,iw)':-2,format={encoders.pix_fmt(encoder)}",
+            *encoders.args(encoder, DESK_FPS, DESK_BITRATE)]
+    return cmd + tail
+
+
+def desk_encoder_chain(ffmpeg: str) -> list[str]:
+    """Desktop/Games encoders to try, best first: Quick Sync zero-copy, then every working encoder
+    (encoders.py: Quick Sync, NVENC, AMF, Media Foundation, x264)."""
+    import encoders
+    found = encoders.available(ffmpeg)
+    return (["qsv_zc"] if "qsv" in found else []) + found
 
 
 def flv_h264_reader(proc: subprocess.Popen, emit) -> None:
@@ -3923,8 +3926,14 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         proc, first = None, b""
         m["tx_n"] = m.get("tx_n", 0) + 1                # restarts show up here (a jump, a stall or a loop)
         log(f"[video] converting from {t:.1f} s ({ent['how']}, {ent['enc']}), request {m['tx_n']} for this video")
-        # qsv_hw (GPU decode + encode) -> qsv (CPU decode, GPU encode) -> x264 (all CPU); a failed step is remembered
-        nxt = {"qsv_hw": "qsv", "qsv": "x264"}
+        # qsv_hw (GPU decode + encode) -> qsv -> other hardware encoders -> x264 (all CPU); a failed step is remembered
+        import encoders
+        # (not Media Foundation: its packets come out unreadable in fragmented MP4, tested 2026-12-05)
+        chain = ((["qsv_hw"] if "qsv" in await asyncio.to_thread(encoders.available, ff) else [])
+                 + [e for e in encoders.available(ff) if e != "mf"])
+        nxt = {chain[k]: chain[k + 1] for k in range(len(chain) - 1)}
+        if ent["enc"] not in chain and chain:
+            ent["enc"] = chain[0]                         # e.g. no Quick Sync on this machine
         for _ in range(3):
             proc = subprocess.Popen(gallery.tx_command(ff, Path(ent["path"]), ent["how"], t, ent["info"], ent["enc"]),
                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
@@ -3978,7 +3987,7 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
         recv = asyncio.create_task(ws.receive_text())   # ends when the phone closes the socket
         proc = None
         try:
-            for enc in ("qsv_zc", "qsv", "x264"):
+            for enc in await asyncio.to_thread(desk_encoder_chain, ff):
                 cmd = await asyncio.to_thread(desktop_ffmpeg_cmd, ff, enc, vb.desk_source())   # qsv_zc probes the GPU once
                 if not cmd:
                     continue
@@ -4261,6 +4270,15 @@ async def main_async(args) -> int:
     repair_laptop_mute()
     vb = VRBrowser(token, args.zoom)
     log(f"[video] {vb.resolver.describe()}")
+
+    def _probe_encoders() -> None:          # ~2-3 s once, in the background: Desktop/Games/conversions use it
+        import encoders
+        from video_resolve import find_ffmpeg
+        ff = find_ffmpeg()
+        if ff:
+            log(f"[video] H.264 encoders on this machine: {encoders.describe(encoders.available(ff))}")
+    import threading
+    threading.Thread(target=_probe_encoders, daemon=True).start()
     if not LAPTOP_SOUND:
         log("[sound] browser sound plays on the phone (laptop speakers muted while a phone listens; "
             "--laptop-sound keeps it on the laptop)")

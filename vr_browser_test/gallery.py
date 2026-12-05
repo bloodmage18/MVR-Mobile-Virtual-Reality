@@ -319,6 +319,13 @@ def tx_command(ffmpeg: str, path: Path, how: str, start: float, info: dict, enco
     elif encoder == "qsv":
         cmd += ["-vf", "scale='min(1920,iw)':-2,format=nv12", "-c:v", "h264_qsv", "-preset", "veryfast",
                 "-profile:v", "high", "-level", "41", "-b:v", "8M", "-maxrate", "10M", "-g", "48", "-bf", "0"]
+    elif encoder in ("nvenc", "amf"):                    # other GPUs (encoders.py); CPU decode + scale
+        # (no Media Foundation here: its H.264 comes out unreadable in fragmented MP4)
+        import sys
+        sys.path.append(str(Path(__file__).resolve().parent.parent / "bridge"))   # (server.py adds it too)
+        import encoders
+        cmd += ["-vf", "scale='min(1920,iw)':-2,format=nv12",
+                *encoders.args(encoder, 48, "8M", profile="high", latency=False)]
     else:
         cmd += ["-vf", "scale='min(1920,iw)':-2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
                 "-profile:v", "high", "-level", "41", "-crf", "21", "-g", "48", "-bf", "0"]

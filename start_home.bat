@@ -1,7 +1,7 @@
 @echo off
 rem Home Space: starts the home app and streams it to the phone in the headset.
 rem   start_home.bat                    (home app + bridge, ~50 fps window capture)
-rem   start_home.bat --encoder x264     (extra options go to the bridge)
+rem   start_home.bat --encoder x264     (extra options go to the bridge; the encoder is auto-detected)
 rem Also starts the headless media service (video, browser) in its own minimised window.
 cd /d "%~dp0"
 set GODOT=E:\Godot\Godot_v4.7-stable_win64.exe\Godot_v4.7-stable_win64.exe
