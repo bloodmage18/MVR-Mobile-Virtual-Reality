@@ -29,6 +29,23 @@ Everything works with the controller alone. A small window "VR Browser keyboard"
 laptop if you prefer typing there: a box for the field you clicked, a box for an address or search,
 and buttons Back, Home (YouTube), New window, Play in VR. They act on the window you are looking at.
 
+## Profiles
+
+Everyone who uses the headset can have a profile: own player settings (volume, subtitles, theater seating, home
+theme, screen distance and size), own Continue Watching and own Gallery favourites. The lens setting stays with
+the phone (it belongs to the headset).
+
+- **First start**: with one profile and no PIN nothing is asked. With more profiles a "Who's watching?" screen
+  appears; the phone remembers your choice, so next time it opens straight into your profile.
+- **Switch**: in Home press **X**. d-pad = choose, A = open, B = back.
+- **Add / edit** (admin profiles only): the **+ Add** card, or **X** on a profile. Name (A = keyboard), colour,
+  admin (can add and edit profiles), PIN (A = set, X = remove), Save. Delete asks for A twice and also removes
+  that profile's Continue Watching.
+- **PIN**: 4 digits, entered with the d-pad. Asked once per phone; after a PIN change, again. 5 wrong tries lock
+  the profile for a minute.
+- The first profile, "Me" (admin), took over the Continue Watching and Gallery favourites you had before.
+  Profiles live in `data/profiles.json` and `data/profiles/<id>/`.
+
 ## Controls
 
 | Button | Browsing | Watching a video (VR) | Keyboard open |

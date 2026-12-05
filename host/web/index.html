@@ -869,6 +869,7 @@ function connectWs() {
   sock.onopen = () => {
     opened = true; wsFails = 0; wsRefused = false; wsLastMsg = performance.now(); state.link = "connected";
     sendHello();
+    send({t: "profile", action: "list"});                       // P1: who is in the headset (also after a reconnect)
     if (caps) send(Object.assign({t: "caps"}, caps));          // G6: resend after every reconnect
     if (!state.frameSeen) drawPlaceholder("Connected", "Waiting for the browser picture…");
   };
@@ -946,7 +947,7 @@ const vol = {v: 1, gainV: null, routed: false};
 try { const x = parseFloat(localStorage.getItem("vrb_volume")); if (x >= 0 && x <= 1) vol.v = x; } catch (_) {}
 function volumeHere() {                          // the browser keeps LT / RT for switching windows
   if (kb.open || (desk.on && desk.game) || game.on) return false;
-  return state.mode !== "browser" || launcher.open || gal.open || games.open || theater.menu;
+  return state.mode !== "browser" || launcher.open || prof.open || gal.open || games.open || theater.menu;
 }
 function volumeApply() {
   const v = vol.v;
@@ -1001,7 +1002,7 @@ setInterval(() => {
 let helloTimer = null, curDpr = 1;
 let uiSent = "";                                 // what the phone shows, as last told to the laptop ("ui")
 function uiWhere() {
-  return game.on ? "game" : launcher.open ? "home" : theater.menu ? "theater" : gal.open ? "gallery" : games.open ? "games" : "browser";
+  return game.on ? "game" : (launcher.open || prof.open) ? "home" : theater.menu ? "theater" : gal.open ? "gallery" : games.open ? "games" : "browser";
 }
 function sendHello() {
   uiSent = "";
@@ -1234,6 +1235,8 @@ function onMessage(m) {
       break;
     case "video": onVideoMsg(m); break;
     case "theater": if (theater.menu) theaterLoad(); break;
+    case "profiles": profOnList(m); break;
+    case "profile": profOnReply(m); break;
     case "pagevid":
       pv.t = +m.time || 0; pv.d = +m.dur || 0; pv.paused = !!m.paused; pv.at = performance.now();
       break;
@@ -2354,6 +2357,7 @@ function kbQuad() {
 }
 function enterLabel() {
   if (kb.mode === "address") return "Go";
+  if (kb.mode === "local") return "Done";
   return {go: "Go", search: "Search", send: "Send", next: "Next", done: "Done"}[String(kb.enter || "").toLowerCase()] || "↵";
 }
 function kbOpen(mode, o = {}) {
@@ -2365,9 +2369,12 @@ function kbOpen(mode, o = {}) {
   kb.layer = (kb.input === "number" || kb.input === "tel") ? "symbols" : "letters";
   kb.shift = 0;
   kb.typed = "";
+  kb.label = o.label || ""; kb.onDone = o.onDone || null; kb.maxLen = o.maxLen || 2000;
   if (mode === "address") {
     const u = o.buf != null ? o.buf : (activeIsBlank() ? "" : activeUrl());
     kb.buf = String(u).slice(0, 2000); kb.caret = kb.buf.length; kb.selAll = kb.buf.length > 0;
+  } else if (mode === "local") {
+    kb.buf = String(o.buf || "").slice(0, kb.maxLen); kb.caret = kb.buf.length; kb.selAll = false;
   } else { kb.buf = ""; kb.caret = 0; kb.selAll = false; }
   kb.inVr = state.mode === "vr";
   if (!wasOpen) {
@@ -2377,7 +2384,7 @@ function kbOpen(mode, o = {}) {
 }
 function kbClose() {
   if (kb.open && kb.inVr && state.mode === "vr") { state.curYaw = 0; state.curPitch = 0; }   // the nudge was for the keys only
-  kb.open = false; kb.auto = false;
+  kb.open = false; kb.auto = false; kb.onDone = null;
 }
 function kbToggle() {
   if (kb.open) { kbClose(); return; }
@@ -2388,7 +2395,7 @@ function kbToggle() {
 function onKbdMsg(m) {
   if (m.open) {
     if (state.mode !== "browser" && state.mode !== "screen") return;
-    if (kb.open && kb.mode === "address") return;
+    if (kb.open && (kb.mode === "address" || kb.mode === "local")) return;
     if (kb.open && kb.mode === "field") {        // already open: just follow the new field
       kb.input = String(m.input || kb.input).toLowerCase(); kb.enter = String(m.enter || ""); return;
     }
@@ -2401,7 +2408,7 @@ function kbText(s) {
     kb.typed = (kb.typed + s).slice(-60);
   } else {
     if (kb.selAll) { kb.buf = ""; kb.caret = 0; kb.selAll = false; }
-    kb.buf = (kb.buf.slice(0, kb.caret) + s + kb.buf.slice(kb.caret)).slice(0, 2000);
+    kb.buf = (kb.buf.slice(0, kb.caret) + s + kb.buf.slice(kb.caret)).slice(0, kb.maxLen || 2000);
     kb.caret = Math.min(kb.buf.length, kb.caret + s.length);
   }
 }
@@ -2412,6 +2419,7 @@ function kbBackspace() {
 }
 function kbEnter() {
   if (kb.mode === "field") { send({t: "key", key: "Enter"}); return; }
+  if (kb.mode === "local") { const done = kb.onDone, v = kb.buf; kbClose(); if (done) done(v); return; }
   const u = kb.buf.trim();
   if (u) send({t: "nav", to: "url", url: u.slice(0, 4000)});
   kbClose();
@@ -2511,7 +2519,8 @@ function kbButton(b) {                           // controller while the keyboar
 function kbDraw(now) {
   const U = kbUi, g = U.g;
   const fl = kb.flash && now - kb.flash.t < 150 ? kb.flash : null;
-  const shown = kb.mode === "address" ? kb.buf : (kb.input === "password" ? "•".repeat(kb.typed.length) : kb.typed);
+  const local = kb.mode === "address" || kb.mode === "local";
+  const shown = local ? kb.buf : (kb.input === "password" ? "•".repeat(kb.typed.length) : kb.typed);
   const key = [kb.mode, kb.input, kb.enter, kb.layer, kb.shift, shown, kb.caret, kb.selAll, kb.hi.r, kb.hi.c,
                fl ? fl.r + "," + fl.c : "", padSource().text, Math.floor(now / 530) % 2].join("|");
   if (key === U.key) return;
@@ -2521,12 +2530,12 @@ function kbDraw(now) {
   // preview row
   g.textBaseline = "middle"; g.textAlign = "left";
   g.font = `600 46px ${FONT}`; g.fillStyle = "#9aa4b2";
-  const label = kb.mode === "address" ? "Address:" : "Typing into: " + kb.input;
+  const label = kb.mode === "address" ? "Address:" : kb.mode === "local" ? (kb.label || "Text") + ":" : "Typing into: " + kb.input;
   g.fillText(label, KB_X0 + 8, 70);
   const bx = KB_X0 + 16 + g.measureText(label).width + 20, bw = 2048 - KB_X0 - KB_UNIT - 420 - bx;
   g.fillStyle = "#161b27"; rr(g, bx, 22, bw, 96, 16); g.fill();
   g.font = `52px ${FONT}`;
-  let pre = shown.slice(0, kb.mode === "address" ? kb.caret : shown.length), post = kb.mode === "address" ? shown.slice(kb.caret) : "";
+  let pre = shown.slice(0, local ? kb.caret : shown.length), post = local ? shown.slice(kb.caret) : "";
   const room = bw - 40;
   while (pre.length > 0 && g.measureText(pre).width > room * 0.8) pre = pre.slice(1);   // keep the caret in view
   post = fitText(g, post, Math.max(0, room - g.measureText(pre).width));
@@ -3196,6 +3205,13 @@ function onButton(b) {
     if (b === 0 || b === 1 || b === 4) { closeLens(); return; }
   }
   if (b === 4) { toggleLensPanel(); return; }
+  if (prof.open && b !== 6) {                    // P1: the profile panel (and its name keyboard) takes the controller
+    if (kb.open && kb.mode === "local") {
+      if (b === 0) kbPressHi(); else if (b === 1 || b === 7) kbClose(); else kbButton(b);
+      return;
+    }
+    profButton(b); return;
+  }
   if (launcher.open && b !== 6 && b !== 4) { launcherButton(b); return; }
   if (gal.viewing && !scrAdj && b !== 6 && b !== 4 && b !== 8) {      // picture viewer
     if (b === 13 || b === 9) galViewStep(-1);
@@ -3278,6 +3294,7 @@ let startHold = null;
 function onButtonHeld(b, held, now) {
   if (b === 6 && startHold && !startHold.done && held >= 800) {
     startHold.done = true;
+    if (prof.open) { if (prof.cur) profClose(); return; }      // no Home before a profile is chosen
     if (desk.on && desk.game) exitVr(); else launcherToggle(!launcher.open);
     return;
   }
@@ -3316,7 +3333,7 @@ function onButtonUp(b, held) {
   if (b === 6) {                                 // released before the hold fired (a slow frame): decide by time
     const s = startHold; startHold = null;
     if (s && !s.done) {
-      if (held >= 800) { if (desk.on && desk.game) exitVr(); else launcherToggle(!launcher.open); }
+      if (held >= 800) { if (prof.open) { if (prof.cur) profClose(); } else if (desk.on && desk.game) exitVr(); else launcherToggle(!launcher.open); }
       else recenter();
     }
   }
@@ -3683,6 +3700,9 @@ function treeDraw() {
 }
 function treeQuad() { const M = rotY(launcher.yaw); return {M, c: mv3(M, [0, 0, -TREE_D - 0.05]), w: 2.0, h: 3.0}; }
 function homeHelp() {
+  return homeHelpTheme() + (prof.cur ? "   X = profile (" + prof.cur.name + ")" : "");
+}
+function homeHelpTheme() {
   return homeTheme === "orbit" ? "Spin: left stick / LB RB (hold = faster). The one in front is chosen.  A = open  Y = theme"
        : homeTheme === "tree" ? "Look at an app or use the d-pad.  A = open  Y = theme"
        : "Look at a planet and press A.  Y = theme";
@@ -3749,6 +3769,7 @@ function launcherGaze(o, dir) {                  // the planet you look at (the 
 function launcherButton(b) {
   const n = APPS.length;
   if (b === 3) { homeThemeNext(); return; }
+  if (b === 2) { profOpen("pick"); return; }     // X = switch profile
   if (homeTheme === "orbit" && (b === 13 || b === 14 || b === 9 || b === 10)) {   // one app along
     const base = launcher.snap != null ? launcher.snap : Math.round(launcher.spin / ORBIT_STEP) * ORBIT_STEP;
     launcher.vel = 0; launcher.snap = base + (b === 14 || b === 10 ? 1 : -1) * ORBIT_STEP;
@@ -4709,6 +4730,7 @@ function drawEye(R, eye, eyeOffset, x, y, w, h, fovy, shiftX, now) {
     drawMesh(QUAD, modelRS(M, [0.6, 0.15, 1], pos));
   }
   // keyboard (on top of everything but the ring)
+  if (prof.a > 0.002 && prof.ui) drawUiQuad(prof.ui.T, profQuad(), prof.a);
   if (kb.open) drawUiQuad(kbUi.T, kbQuad(), 1);
   if (theater.menu) drawUiQuad(theater.ui.T, theaterMenuQuad(), theater.a);
   if (lensCardOpen()) drawUiQuad(lensUi.T, lensQuad(), 1);
@@ -4746,7 +4768,7 @@ function frame(t) {
   state.videoA = approach(state.videoA, showVideo ? 1 : 0, dt, 0.25);
   // a Theater / Gallery video (or one in the theater room) waiting for its first picture: no browser page meanwhile
   const vrWait = state.mode === "vr" && (theater.resume || gal.resume || theaterWanted());
-  state.panelA = approach(state.panelA, showVideo || vrWait || launcher.open || gal.open || games.open || theater.menu || appLoading() ? 0 : 1, dt, 0.2);   // home: the browser fades away
+  state.panelA = approach(state.panelA, showVideo || vrWait || launcher.open || prof.open || gal.open || games.open || theater.menu || appLoading() ? 0 : 1, dt, 0.2);   // home: the browser fades away
   state.cinemaT = approach(state.cinemaT, state.mode === "screen" ? 1 : 0, dt, 0.3);
   if (state.panelA > 0.995) state.panelA = 1; if (state.panelA < 0.003) state.panelA = 0;
   if (state.videoA > 0.995) state.videoA = 1; if (state.videoA < 0.003) state.videoA = 0;
@@ -4756,6 +4778,8 @@ function frame(t) {
   launcher.a = approach(launcher.a, launcher.open ? 1 : 0, dt, 0.08);
   gal.a = approach(gal.a, gal.open ? 1 : 0, dt, 0.08);
   games.a = approach(games.a, games.open ? 1 : 0, dt, 0.08);
+  prof.a = approach(prof.a, prof.open ? 1 : 0, dt, 0.08);
+  if (prof.a < 0.003) prof.a = 0;
   if (games.a < 0.003) games.a = 0;
   if (state.mode === "vr" && pb.vid && now - (theater.vposAt || 0) > 10000 && !String(pb.srcKey || "").startsWith("blob:")) {
     theater.vposAt = now;
@@ -4783,6 +4807,7 @@ function frame(t) {
   if (chromeVisible()) chromeDraw(now);
   if (lensCardOpen()) lensDraw();
   if (theater.menu) theaterMenuDraw();
+  if (prof.a > 0) profDraw();
   if (launcher.a > 0) for (let i = 0; i < APPS.length; i++) planetDraw(i);
   if (launcher.a > 0 && homeTheme === "tree") treeDraw();
   if (gal.a > 0) galDraw();
@@ -4844,6 +4869,269 @@ setInterval(() => {
   hudL.textContent = txt; hudR.textContent = txt;
 }, 1000);
 
+// ── P1 Profiles: "Who's watching?" ──────────────────────────────────────────
+// The laptop keeps the profiles (host/profiles.py); this phone remembers the one it uses (vrb_profile: id + a token,
+// so a PIN is asked once). Player settings follow the profile: the phone's own copy (localStorage) is sent to the
+// laptop when it changes and replaced by the profile's copy when another profile is chosen. The lens stays per
+// phone (it belongs to the headset). A profile that never saved settings starts with this phone's.
+const PROF_KEYS = ["vrb_volume", "vrb_subs", "vrb_theater", "vrb_home_theme", "vrb_span", "vrb_dist"];
+const PROF_COLS = 4, PROF_PAGE = 8;
+const PAD_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓"];
+const prof = {list: [], colors: ["#2f81f7"], cur: null, tok: "", open: false, a: 0, yaw: 0, mode: "pick", hi: 0,
+              pinFor: null, pin: "", pin1: "", ph: 0, msg: "", form: null, fhi: 0, delAt: 0, lastSent: "",
+              asked: false, wantLauncher: false, ui: null};
+function profStored() { try { return JSON.parse(localStorage.getItem("vrb_profile") || "null"); } catch (_) { return null; } }
+function profStore() { try { localStorage.setItem("vrb_profile", JSON.stringify({id: prof.cur.id, tok: prof.tok})); } catch (_) {} }
+function profCollect() {
+  const o = {};
+  for (const k of PROF_KEYS) { try { const v = localStorage.getItem(k); if (v != null) o[k] = v; } catch (_) {} }
+  return o;
+}
+function profApplySettings(st, fresh) {
+  if (fresh) { prof.lastSent = ""; return; }     // a profile that never saved settings keeps this phone's (sent soon)
+  st = st || {};                                 // (empty = the defaults)
+  for (const k of PROF_KEYS) {
+    try { if (st[k] != null) localStorage.setItem(k, st[k]); else localStorage.removeItem(k); } catch (_) {}
+  }
+  const sp = parseFloat(st.vrb_span); userSpan = sp >= 45 && sp <= 170 ? sp : null;
+  const di = parseFloat(st.vrb_dist); userDist = di >= DIST_MIN && di <= DIST_MAX ? di : CINEMA_R;
+  const vv = parseFloat(st.vrb_volume); vol.v = vv >= 0 && vv <= 1 ? vv : 1; volumeApply();
+  homeTheme = HOME_THEMES.includes(st.vrb_home_theme) ? st.vrb_home_theme : "arc";
+  try {
+    const t = JSON.parse(st.vrb_theater || "{}");
+    theater.seat = SEATS.includes(t.seat) ? t.seat : "chairs";
+    if (typeof t.forAll === "boolean") theater.forAll = t.forAll;
+  } catch (_) { theater.seat = "chairs"; }
+  if (theater.ui) theater.ui.key = "";
+  prof.lastSent = JSON.stringify(profCollect());
+}
+setInterval(() => {                              // settings changed on this phone -> the profile's copy
+  if (!prof.cur || !ws || ws.readyState !== 1) return;
+  const j = JSON.stringify(profCollect());
+  if (j !== prof.lastSent) { prof.lastSent = j; send({t: "profile", action: "settings", settings: JSON.parse(j)}); }
+}, 2000);
+function profUse(p, extra = {}) { send(Object.assign({t: "profile", action: "use", id: p.id}, extra)); }
+function profOnList(m) {
+  prof.list = Array.isArray(m.list) ? m.list : [];
+  if (Array.isArray(m.colors) && m.colors.length) prof.colors = m.colors;
+  if (prof.cur) {
+    const c = prof.list.find((p) => p.id === prof.cur.id);
+    if (!c) { prof.cur = null; prof.tok = ""; }                      // deleted (on another phone / later the desktop app)
+    else if (m.current !== c.id) { prof.cur = c; profUse(c, {tok: prof.tok}); return; }   // the laptop restarted
+    else prof.cur = c;
+  }
+  prof.hi = clamp(prof.hi, 0, prof.list.length);
+  if (prof.cur || prof.asked) return;
+  prof.asked = true;
+  const s = profStored(), mine = s && prof.list.find((p) => p.id === s.id);
+  if (mine) profUse(mine, {tok: s.tok});                             // remembered on this phone
+  else if (prof.list.length === 1 && !prof.list[0].pin) profUse(prof.list[0]);   // one profile, no PIN: no question
+  else profOpen("pick");
+}
+function profOnReply(m) {
+  if (m.action === "use") {
+    if (m.ok) {
+      const changed = !prof.cur || prof.cur.id !== m.profile.id;
+      prof.cur = m.profile; prof.tok = m.tok || ""; profStore();
+      if (changed) profApplySettings(m.settings, m.fresh);
+      if (prof.open) profClose();
+      if (changed) hudShow({title: "Hi, " + prof.cur.name, text: prof.list.length > 1 ? "Home: X = switch profile" : ""}, 2500);
+      return;
+    }
+    const p = prof.list.find((q) => q.id === m.id);
+    if (m.why === "pin" && p && prof.mode !== "pin") { profPin(p); return; }   // the remembered PIN changed
+    if (m.why === "pin") { prof.msg = "Wrong PIN"; prof.pin = ""; return; }
+    if (m.why === "locked") { prof.msg = "Too many tries: wait a minute"; prof.pin = ""; if (!prof.open) profOpen("pick"); return; }
+    if (!prof.open) profOpen("pick");
+    return;
+  }
+  // create / edit / delete
+  if (m.ok) {
+    if (m.profile && prof.cur && m.profile.id === prof.cur.id) { prof.cur = m.profile; if (m.tok) prof.tok = m.tok; profStore(); }
+    prof.mode = "pick"; prof.form = null; prof.msg = m.action === "delete" ? "Deleted" : "Saved";
+  } else if (prof.form) prof.msg = m.why || "Not saved";
+  else prof.msg = m.why || "";
+}
+function profOpen(mode) {
+  if (kb.open) kbClose();
+  if (launcher.open) { launcherToggle(false); prof.wantLauncher = true; }
+  prof.open = true; prof.mode = mode; prof.msg = ""; prof.yaw = headYawOf(currentRotation());
+  const ci = prof.cur ? prof.list.findIndex((p) => p.id === prof.cur.id) : -1;
+  prof.hi = ci >= 0 ? ci : 0;
+  if (ws && ws.readyState === 1) send({t: "profile", action: "list"});
+}
+function profClose() {
+  prof.open = false; prof.form = null; prof.pin = "";
+  if (kb.open && kb.mode === "local") kbClose();
+  if (prof.wantLauncher) { prof.wantLauncher = false; launcherToggle(true); }
+}
+function profPin(p) { prof.mode = "pin"; prof.pinFor = p; prof.pin = ""; prof.ph = 0; prof.msg = ""; if (!prof.open) profOpen("pin"); prof.mode = "pin"; }
+function profIsAdmin() { return !!(prof.cur && prof.cur.admin); }
+function profForm(p) {
+  if (!profIsAdmin()) { prof.msg = "Only an admin profile can add or edit profiles"; return; }
+  prof.form = p ? {id: p.id, name: p.name, color: p.color, admin: p.admin, hadPin: p.pin, pin: undefined}
+                : {id: null, name: "", color: prof.colors[prof.list.length % prof.colors.length], admin: false, hadPin: false, pin: undefined};
+  prof.mode = "form"; prof.fhi = 0; prof.msg = ""; prof.delAt = 0;
+  if (!p) profTypeName();
+}
+function profTypeName() {
+  kbOpen("local", {buf: prof.form.name, label: "Profile name", maxLen: 24,
+                   onDone: (v) => { if (prof.form) prof.form.name = v.trim().slice(0, 24); }});
+}
+function profFormRows() {
+  const f = prof.form, rows = ["name", "color", "admin", "pin", "save"];
+  if (f.id && (!prof.cur || f.id !== prof.cur.id)) rows.push("delete");
+  return rows;
+}
+function profPadPress(k) {
+  if (k === "⌫") { prof.pin = prof.pin.slice(0, -1); return; }
+  if (k !== "✓") { if (prof.pin.length < 4) prof.pin += k; prof.msg = ""; if (prof.pin.length < 4) return; }
+  if (prof.pin.length !== 4) { prof.msg = "4 digits"; return; }
+  if (prof.mode === "pin") profUse(prof.pinFor, {pin: prof.pin});
+  else if (prof.mode === "setpin1") { prof.pin1 = prof.pin; prof.pin = ""; prof.mode = "setpin2"; }
+  else if (prof.mode === "setpin2") {
+    if (prof.pin === prof.pin1) { prof.form.pin = prof.pin; prof.mode = "form"; prof.msg = "New PIN set (Save to keep it)"; }
+    else { prof.mode = "setpin1"; prof.msg = "The PINs were different: try again"; }
+    prof.pin = ""; prof.pin1 = "";
+  }
+}
+function profButton(b) {
+  if (prof.mode === "pick") {
+    const n = prof.list.length + 1;                          // + the "Add" card
+    if (b === 13 || b === 14) prof.hi = clamp(prof.hi + (b === 14 ? 1 : -1), 0, n - 1);
+    else if (b === 11 || b === 12) prof.hi = clamp(prof.hi + (b === 12 ? PROF_COLS : -PROF_COLS), 0, n - 1);
+    else if (b === 0) {
+      if (prof.hi >= prof.list.length) { profForm(null); return; }
+      const p = prof.list[prof.hi];
+      if (prof.cur && p.id === prof.cur.id) profClose();
+      else if (p.pin) profPin(p);
+      else profUse(p);
+    } else if (b === 2) { if (prof.hi < prof.list.length) profForm(prof.list[prof.hi]); }
+    else if (b === 1) { if (prof.cur) profClose(); else prof.msg = "Choose a profile first"; }
+    return;
+  }
+  if (prof.mode === "pin" || prof.mode === "setpin1" || prof.mode === "setpin2") {
+    if (b >= 11 && b <= 14) {
+      const r = Math.floor(prof.ph / 3), c = prof.ph % 3;
+      if (b === 13) prof.ph = r * 3 + (c + 2) % 3;
+      else if (b === 14) prof.ph = r * 3 + (c + 1) % 3;
+      else prof.ph = ((r + (b === 12 ? 1 : 3)) % 4) * 3 + c;
+    } else if (b === 0) profPadPress(PAD_KEYS[prof.ph]);
+    else if (b === 2) prof.pin = prof.pin.slice(0, -1);
+    else if (b === 1) { prof.pin = ""; prof.msg = ""; prof.mode = prof.mode === "pin" ? "pick" : "form"; }
+    return;
+  }
+  if (prof.mode === "form") {
+    const f = prof.form, rows = profFormRows(), row = rows[clamp(prof.fhi, 0, rows.length - 1)];
+    const cycle = (d) => {
+      if (row === "color") { const i = prof.colors.indexOf(f.color); f.color = prof.colors[(i + d + prof.colors.length) % prof.colors.length]; }
+      else if (row === "admin") f.admin = !f.admin;
+    };
+    if (b === 11 || b === 12) { prof.fhi = clamp(prof.fhi + (b === 12 ? 1 : -1), 0, rows.length - 1); prof.delAt = 0; }
+    else if (b === 13 || b === 14) cycle(b === 14 ? 1 : -1);
+    else if (b === 2 && row === "pin") { f.pin = f.hadPin || f.pin ? "" : undefined; prof.msg = f.pin === "" ? "PIN will be removed (Save)" : ""; }
+    else if (b === 0) {
+      if (row === "name") profTypeName();
+      else if (row === "color" || row === "admin") cycle(1);
+      else if (row === "pin") { prof.mode = "setpin1"; prof.pin = ""; prof.ph = 0; prof.msg = ""; }
+      else if (row === "save") {
+        if (!f.name) { prof.msg = "A name is needed (A on Name)"; return; }
+        const fields = {name: f.name, color: f.color, admin: f.admin};
+        if (f.pin !== undefined) fields.pin = f.pin;
+        send({t: "profile", action: f.id ? "edit" : "create", id: f.id, fields});
+        prof.msg = "Saving…";
+      } else if (row === "delete") {
+        const now = performance.now();
+        if (now - prof.delAt < 3000) { send({t: "profile", action: "delete", id: f.id}); prof.delAt = 0; prof.msg = "Deleting…"; }
+        else { prof.delAt = now; prof.msg = "A again = delete " + f.name + " and its Continue Watching"; }
+      }
+    } else if (b === 1) { prof.mode = "pick"; prof.form = null; prof.msg = ""; }
+  }
+}
+function profQuad() { return quadAt(prof.yaw, -6 * deg, 1.7, 1.3, 0.706); }
+function profAvatar(g, x, y, r, p, ring) {
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fillStyle = p.color || "#2f81f7"; g.fill();
+  if (ring) { g.lineWidth = 8; g.strokeStyle = "#ffd23a"; g.stroke(); }
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.font = `800 ${Math.round(r * 1.05)}px ${FONT}`;
+  g.fillText((p.name || "?").slice(0, 1).toUpperCase(), x, y + 4);
+}
+function profDraw() {
+  const W = 1400, H = 760;
+  const U = prof.ui || (prof.ui = uiCanvas(W, H)), g = U.g, f = prof.form;
+  const key = JSON.stringify([prof.mode, prof.hi, prof.list, prof.cur && prof.cur.id, prof.pin.length, prof.ph, prof.msg,
+                              f, prof.fhi, prof.pinFor && prof.pinFor.id]);
+  if (U.key === key) return;
+  U.key = key;
+  g.fillStyle = "#0b0e16"; g.fillRect(0, 0, W, H);
+  g.strokeStyle = "#2b3b5c"; g.lineWidth = 6; g.strokeRect(3, 3, W - 6, H - 6);
+  g.textBaseline = "middle"; g.textAlign = "left"; g.fillStyle = "#f2f5fa"; g.font = `700 56px ${FONT}`;
+  let help = "";
+  if (prof.mode === "pick") {
+    g.fillText(prof.cur ? "Switch profile" : "Who's watching?", 48, 70);
+    const n = prof.list.length + 1, page = Math.floor(prof.hi / PROF_PAGE), cw = (W - 96) / PROF_COLS;
+    for (let i = page * PROF_PAGE; i < Math.min(n, (page + 1) * PROF_PAGE); i++) {
+      const k = i - page * PROF_PAGE, x = 48 + (k % PROF_COLS) * cw + cw / 2, y = 250 + Math.floor(k / PROF_COLS) * 250;
+      const on = i === prof.hi;
+      if (on) { g.fillStyle = "#1d2a44"; rr(g, x - cw / 2 + 12, y - 110, cw - 24, 236, 24); g.fill(); g.strokeStyle = "#2f81f7"; g.lineWidth = 5; g.stroke(); }
+      if (i < prof.list.length) {
+        const p = prof.list[i];
+        profAvatar(g, x, y - 20, 62, p, prof.cur && p.id === prof.cur.id);
+        g.textAlign = "center"; g.fillStyle = "#e6ecf5"; g.font = `600 36px ${FONT}`;
+        g.fillText(p.name.length > 12 ? p.name.slice(0, 11) + "…" : p.name, x, y + 78);
+        g.fillStyle = "#8a96ad"; g.font = `500 26px ${FONT}`;
+        g.fillText((p.admin ? "admin" : "") + (p.pin ? (p.admin ? "  🔒" : "🔒") : ""), x, y + 110);
+      } else {
+        g.beginPath(); g.arc(x, y - 20, 62, 0, Math.PI * 2); g.strokeStyle = "#556079"; g.lineWidth = 6; g.stroke();
+        g.textAlign = "center"; g.fillStyle = "#8a96ad"; g.font = `300 90px ${FONT}`; g.fillText("+", x, y - 24);
+        g.font = `600 36px ${FONT}`; g.fillText("Add", x, y + 78);
+      }
+    }
+    help = "d-pad = choose   A = open   X = edit" + (prof.cur ? "   B = back" : "");
+  } else if (prof.mode === "pin" || prof.mode === "setpin1" || prof.mode === "setpin2") {
+    const title = prof.mode === "pin" ? "PIN for " + (prof.pinFor ? prof.pinFor.name : "")
+                : prof.mode === "setpin1" ? "New PIN for " + (f && f.name || "the profile") : "The new PIN again";
+    g.fillText(title, 48, 70);
+    for (let i = 0; i < 4; i++) {
+      const x = 170 + i * 110;
+      g.beginPath(); g.arc(x, 250, 30, 0, Math.PI * 2);
+      if (i < prof.pin.length) { g.fillStyle = "#ffd23a"; g.fill(); } else { g.strokeStyle = "#556079"; g.lineWidth = 5; g.stroke(); }
+    }
+    for (let i = 0; i < 12; i++) {
+      const x = 780 + (i % 3) * 170, y = 180 + Math.floor(i / 3) * 128, on = i === prof.ph;
+      g.fillStyle = on ? "#1d2a44" : "#121826"; rr(g, x, y, 150, 108, 18); g.fill();
+      if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 5; g.stroke(); }
+      g.textAlign = "center"; g.fillStyle = PAD_KEYS[i] === "✓" ? "#6fe39b" : "#e6ecf5"; g.font = `700 50px ${FONT}`;
+      g.fillText(PAD_KEYS[i], x + 75, y + 56);
+    }
+    help = "d-pad + A = digits   X = delete one   B = back";
+  } else if (prof.mode === "form" && f) {
+    g.fillText(f.id ? "Edit profile" : "New profile", 48, 70);
+    const rows = profFormRows();
+    rows.forEach((r, i) => {
+      const y = 170 + i * 90, on = i === prof.fhi;
+      g.fillStyle = on ? "#1d2a44" : "#121826"; rr(g, 40, y - 38, W - 80, 76, 16); g.fill();
+      if (on) { g.strokeStyle = "#2f81f7"; g.lineWidth = 5; g.stroke(); }
+      g.textAlign = "left"; g.fillStyle = r === "delete" ? "#ff8a80" : "#dfe6f2"; g.font = `600 38px ${FONT}`;
+      const label = {name: "Name", color: "Colour", admin: "Admin (can add and edit profiles)", pin: "PIN", save: "Save", delete: "Delete this profile"}[r];
+      g.fillText(label, 72, y);
+      g.textAlign = "right"; g.fillStyle = "#ffd23a";
+      let v = "";
+      if (r === "name") v = f.name || "(A = type)";
+      else if (r === "admin") v = "◀ " + (f.admin ? "Yes" : "No") + " ▶";
+      else if (r === "pin") v = f.pin === "" ? "Remove" : f.pin ? "New ••••" : f.hadPin ? "Set (A = change, X = remove)" : "None (A = set)";
+      else if (r === "save") v = "A";
+      if (r === "color") {
+        g.fillText("◀       ▶", W - 72, y);
+        g.beginPath(); g.arc(W - 150, y, 24, 0, Math.PI * 2); g.fillStyle = f.color; g.fill();
+      } else g.fillText(v, W - 72, y);
+    });
+    help = "d-pad = row / change   A = edit   B = back";
+  }
+  if (prof.msg) { g.textAlign = "left"; g.fillStyle = "#ffb4a8"; g.font = `600 32px ${FONT}`; g.fillText(prof.msg, 48, H - 104); }
+  g.textAlign = "left"; g.fillStyle = "#8a96ad"; g.font = `500 30px ${FONT}`; g.fillText(help, 48, H - 48);
+  uploadTex(U.T, U.c, W, H);
+}
+
 // ── Start ──────────────────────────────────────────────────────────────────
 let begun = false;
 function keepAwake() { try { if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(() => {}); } catch (_) {} }
@@ -4858,7 +5146,10 @@ function begin(fromTap) {
   // A moment later, so the head direction is known and the planets appear in front of you.
   if (PARAMS.get("start") !== "browser" && !launcher.shownAtStart) {
     launcher.shownAtStart = true;                // once (begin() can run again)
-    setTimeout(() => { if (!gal.open && state.mode === "browser" && !launcher.open) launcherToggle(true); }, 1200);
+    setTimeout(() => {
+      if (prof.open) { prof.wantLauncher = true; return; }   // Home after the profile is chosen
+      if (!gal.open && state.mode === "browser" && !launcher.open) launcherToggle(true);
+    }, 1200);
   }
   startEl.hidden = true;
   document.getElementById("buttons").hidden = false;

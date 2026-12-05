@@ -32,6 +32,12 @@ SKIP_DIRS = {"windows", "program files", "program files (x86)", "programdata", "
              "$windows.~bt", "$sysreset", "documents and settings"}
 
 
+def set_config(path: Path) -> None:
+    """Switch to another profile's favourites (profiles.py)."""
+    global CONFIG
+    CONFIG = path
+
+
 def favourites() -> list[Path]:
     """The gallery's main list: gallery.json "folders", else the Windows Pictures / Videos folders."""
     try:
@@ -82,6 +88,7 @@ def _save_favourites(folders: list[Path]) -> None:
     except (OSError, ValueError):
         cfg = {}
     cfg["folders"] = [f.as_posix() for f in folders]
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
     CONFIG.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
 

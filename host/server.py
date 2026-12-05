@@ -1326,6 +1326,8 @@ class VRBrowser:
         self.hist_key: str | None = None              # T2: the library entry of the video playing now
         self.subs_next: list[dict] | None = None      # T3: subtitle tracks of the next "ready" video
         self.phone_ui = "browser"                     # what the phone shows: browser / home / theater / gallery
+        self.profile_id = None                        # P1: the profile the phone chose (profiles.py)
+        self._set_profile_files(None)
         self.desk_game: dict | None = None            # GM2: the laptop game streamed instead of the whole desktop
         self.scr_hwnd: dict[str, int] = {}            # S1: Brave window per target (screen mode as H.264)
         self.scr_last = 0.0                           # S1: when the last H.264 screen frame went out
@@ -2335,8 +2337,65 @@ class VRBrowser:
         elif t == "text" and isinstance(m.get("s"), str):
             d.text(_CTRL.sub("", m["s"][:2000]))
 
+    def _set_profile_files(self, p: "dict | None") -> None:
+        """Continue Watching and Gallery favourites of this profile (before the phone chooses: the first admin's)."""
+        import gallery
+        import profiles
+        import theater_lib
+        folder = profiles.dir_of((p or profiles.first_admin())["id"])
+        theater_lib.set_file(folder / "watch.json")
+        gallery.set_config(folder / "gallery.json")
+
+    async def _profile_msg(self, client: Client, m: dict) -> None:
+        """P1 profiles: list / use (PIN or remembered token) / settings / create / edit / delete (admin only)."""
+        import profiles
+        act = m.get("action")
+
+        async def send_list():
+            await client.text({"t": "profiles", "list": profiles.listing(), "current": self.profile_id,
+                               "colors": profiles.COLORS})
+
+        if act == "list":
+            await send_list()
+        elif act == "use":
+            p, why = profiles.use(m.get("id"), m.get("pin"), m.get("tok"))
+            if p is None:
+                await client.text({"t": "profile", "action": "use", "ok": False, "why": why, "id": m.get("id")})
+                return
+            if p["id"] != self.profile_id:
+                log(f"[profile] {client.ip} is now {p['name']!r}")
+            self.profile_id = p["id"]
+            self._set_profile_files(p)
+            await client.text({"t": "profile", "action": "use", "ok": True, "profile": profiles.public(p),
+                               "tok": profiles.token(p), "settings": p.get("settings") or {},
+                               "fresh": not p.get("synced")})
+        elif act == "settings":
+            if self.profile_id:
+                profiles.save_settings(self.profile_id, m.get("settings"))
+        elif act in ("create", "edit", "delete"):
+            cur = profiles.get(self.profile_id)
+            pid = m.get("id")
+            p, why = None, ""
+            if not cur or not cur.get("admin"):
+                why = "only an admin profile can do that"
+            elif act == "delete":
+                why = "switch to another profile first" if pid == self.profile_id else profiles.delete(pid)
+            else:
+                fields = m.get("fields") if isinstance(m.get("fields"), dict) else {}
+                p, why = profiles.save_profile(fields, None if act == "create" else pid)
+            reply = {"t": "profile", "action": act, "ok": not why, "why": why, "id": p["id"] if p else pid}
+            if p is not None and p["id"] == self.profile_id:
+                reply.update(profile=profiles.public(p), tok=profiles.token(p))   # a new PIN = a new token
+            if not why:
+                log(f"[profile] {act} {(p or {}).get('name', pid)!r}")
+            await client.text(reply)
+            await send_list()
+
     async def handle(self, client: Client, m: dict) -> None:
         t = m.get("t")
+        if t == "profile":
+            await self._profile_msg(client, m)
+            return
         if t == "desktop":
             if m.get("action") == "start" and not HEADLESS:
                 await self.enter_desktop()

@@ -1,6 +1,6 @@
 """Theater library (T2): what you watched and how far, for "Now showing" / continue watching.
 
-Kept in data/cache/watch.json (git-ignored with the rest of cache/). Videos of Tor windows are never
+Kept per profile in data/profiles/<id>/watch.json (set_file(); before profiles: data/cache/watch.json). Videos of Tor windows are never
 recorded (the server does not call this for them). Each entry: key, title, kind ("gallery" = a file on the
 laptop, "web" = a page in the browser), src (file path or page URL), pos and dur (seconds), at (last watched).
 """
@@ -15,6 +15,15 @@ FILE = HERE.parent / "data" / "cache" / "watch.json"
 MAX_ENTRIES = 60
 _cache: list[dict] | None = None
 _saved_at = 0.0
+
+
+def set_file(path: Path) -> None:
+    """Switch to another profile's list (profiles.py)."""
+    global FILE, _cache, _saved_at
+    if path != FILE:
+        if _cache is not None:
+            _save(force=True)                               # the old profile's last positions first
+        FILE, _cache, _saved_at = path, None, 0.0
 
 
 def _load() -> list[dict]:
