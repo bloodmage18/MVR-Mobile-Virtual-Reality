@@ -87,6 +87,11 @@ Next: **P3** separate Brave sign-ins per profile, Gallery folders and games per 
 
 ## 5. Desktop admin app
 
+**Round 1 done 2026-12-05** (moved ahead of steps 3-4 at the user's request): `host/admin.py` + `host/admin/index.html`,
+a local-only web app (127.0.0.1, per-run key, Host check) in an Edge app window, tray icon (pystray), pages Dashboard,
+Remote, Phones, Profiles, Library, Settings (`data/settings.json`), Logs. Still to come: restrictions (sites, time
+limits, Tor per profile), per-profile browser, installer.
+
 - Tray icon: start/stop, open admin, connected phone(s), peers.
 - Admin page (laptop only): profiles; restrictions (allowed/blocked sites or allow-list only, time limits, quiet hours, Tor/private window per profile, age setting for Theater/Gallery); folders (which folders each profile sees, hidden folders); games (allowed per profile, add a laptop game by picking its .exe, covers); browser (Brave/Chrome/Edge; Firefox lacks the control protocol we use); "Sign in on the laptop" button (shows that profile's browser on the desktop briefly); phones (paired, battery, sound on phone or laptop); Multiplayer tab.
 - Note: site lists alone are not strong parental control; combine with allow-list-only profiles and separate Brave profiles, maybe network filtering later.

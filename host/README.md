@@ -29,11 +29,34 @@ Everything works with the controller alone. A small window "VR Browser keyboard"
 laptop if you prefer typing there: a box for the field you clicked, a box for an address or search,
 and buttons Back, Home (YouTube), New window, Play in VR. They act on the window you are looking at.
 
+## Desktop app
+
+`start.bat` opens the MVR desktop app in its own window (Microsoft Edge app mode; it only works on this laptop,
+never over Wi-Fi). A tray icon (bottom right) reopens it, pairs a phone or stops MVR; closing the window keeps MVR
+running.
+
+The app looks like the headset's own Home: the areas are planets on an orbit (arrow keys / mouse, Enter lands,
+Esc goes back). In the middle is the headset itself: both lens views with the live browser picture and a small
+HUD (who is in it, frame rate, battery, what it shows). The top bar has the people (avatars) and a headset
+capsule (battery, fps, what is on show; click for Home / Recentre / Stop). The first start walks through
+pairing a phone and the first profile.
+
+| Planet | What you can do |
+|---|---|
+| Watch | What is playing (progress, Stop), open a link in the headset browser, play the page's video in VR, Continue Watching of the person in the headset (resume in the headset) |
+| Browse | Drive the headset browser: address bar, back / forward / reload / home, type into the clicked field, keys (Esc, arrows, play, full screen ...), the live picture, windows (show, close, new, Tor) |
+| Library | Per person: Continue Watching (thumbnails, resume, remove), Gallery folders (photo stacks, add with a folder picker, order, remove, find a missing one) and games (covers, play / close a laptop game, add a laptop game (.exe) or a web game folder) |
+| Family | People (add, edit name / colour / grown-up / PIN, reset settings, delete), phones (pair with a QR code, rename, remove, turn off the old shared key), house rules (coming soon) |
+| Settings | Home page and page size (at once); browser sound on the laptop, open the app at start, tray icon, Brave's path (next start); yt-dlp version and **Update**; Stop MVR; Advanced: encoders, addresses and the live log (filter, follow, copy) |
+
+Settings are kept in `data/settings.json`; command-line options still win. `start.bat --no-app` starts without the
+app and tray; `--tk-window` brings back the old small window.
+
 ## Pairing phones
 
 Every phone has its own key, so you can shut one out without changing the others.
 
-1. In the small **MVR** window on the laptop press **Pair a phone**. It shows a QR code, the address
+1. In the desktop app press **Pair a phone** (or use the tray icon). It shows a QR code, the address
    (`https://<laptop>:8443/pair`) and a 6-digit code, valid for 5 minutes and for one phone. The start-up text
    prints a code too.
 2. Scan the QR code with the phone camera (or open the address and type the code), give the phone a name, press
@@ -41,7 +64,7 @@ Every phone has its own key, so you can shut one out without changing the others
 3. The phone opens its own MVR address. Save that one (bookmark, or Add to Home Screen again): it is the phone's
    key. Don't share it.
 
-The **Phones** list in the same window shows every paired phone and when it was last seen; **Revoke** shuts a
+The **Phones** page shows every paired phone and when it was last seen; **Revoke** shuts a
 phone out at once (it is disconnected, and its links stop working). **Old shared key** is the address from before
 pairing (the start-up text still prints it while it is allowed): pair your phones, then revoke it.
 Paired phones live in `data/devices.json` (only a hash of each key is kept).

@@ -1,0 +1,1532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MVR - Launcher</title>
+<style>
+:root{
+  --bg:#04050d;
+  --bg-2:#0a0c1f;
+  --glass:rgba(18,21,44,.66);
+  --glass-2:rgba(28,32,62,.72);
+  --glass-hi:rgba(44,50,92,.6);
+  --line:rgba(150,160,255,.14);
+  --line-2:rgba(150,160,255,.26);
+  --text:#eef0ff;
+  --muted:#a6abcc;
+  --faint:#6c7199;
+  --accent:#9583ff;
+  --accent-2:#5fe3ff;
+  --ok:#4fe3a0;
+  --warn:#ffc65c;
+  --bad:#ff6b80;
+  --r-s:10px; --r-m:16px; --r-l:24px;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
+  --top:64px;
+  --ease:cubic-bezier(.2,.8,.2,1);
+  --ease-io:cubic-bezier(.7,0,.2,1);
+  --font:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --font-d:"Segoe UI Variable Display","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--text);font:14px/1.45 var(--font);-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--accent-2);outline-offset:3px;border-radius:10px}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+kbd{font:600 11px var(--font);padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.08);border:1px solid var(--line-2);color:var(--muted)}
+
+/* ---------- starfield ---------- */
+#stars{position:fixed;inset:0;width:100%;height:100%;z-index:0}
+.nebula{position:fixed;inset:-20%;z-index:0;pointer-events:none;
+  background:radial-gradient(40% 35% at 20% 30%,rgba(110,80,255,.16),transparent 70%),
+             radial-gradient(35% 30% at 80% 70%,rgba(40,180,255,.11),transparent 70%),
+             radial-gradient(30% 25% at 60% 15%,rgba(255,90,170,.07),transparent 70%)}
+
+/* ---------- top bar ---------- */
+.top{position:fixed;left:0;right:0;top:0;height:var(--top);z-index:30;display:flex;align-items:center;gap:var(--s4);padding:0 var(--s5);
+  background:linear-gradient(to bottom,rgba(4,5,13,.85),rgba(4,5,13,0))}
+.brand{display:flex;align-items:center;gap:10px;font:700 17px var(--font-d);letter-spacing:.06em}
+.brand .lens{display:flex;gap:3px}
+.brand .lens i{width:16px;height:16px;border-radius:50%;border:2px solid var(--accent-2);box-shadow:0 0 10px rgba(95,227,255,.5),inset 0 0 6px rgba(95,227,255,.4)}
+.brand .lens i+i{border-color:var(--accent);box-shadow:0 0 10px rgba(149,131,255,.5),inset 0 0 6px rgba(149,131,255,.4)}
+.who{display:flex;align-items:center;gap:var(--s2);margin-left:var(--s4)}
+.who-label{font-size:12px;color:var(--faint);margin-right:4px;white-space:nowrap}
+.av{--c:#888;position:relative;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:700 14px var(--font-d);color:#0b0c18;
+  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--c) 55%,#fff),var(--c) 60%,color-mix(in srgb,var(--c) 60%,#000));
+  transition:transform .2s var(--ease),box-shadow .2s;flex:none}
+button.av:hover{transform:translateY(-2px) scale(1.06)}
+.av.in{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--c),0 0 18px var(--c)}
+.av .badge{position:absolute;right:-5px;bottom:-4px;width:17px;height:17px;border-radius:50%;background:#0b0d1e;border:1px solid var(--line-2);display:grid;place-items:center;color:var(--text)}
+.av .badge svg{width:11px;height:11px}
+.av.lg{width:96px;height:96px;font-size:40px}
+.av.md{width:52px;height:52px;font-size:21px}
+.av-add{width:34px;height:34px;border-radius:50%;border:1.5px dashed var(--line-2);display:grid;place-items:center;color:var(--muted);transition:.2s}
+.av-add:hover{color:var(--text);border-color:var(--accent)}
+.tip{position:relative}
+.tip[data-tip]:hover::after{content:attr(data-tip);position:absolute;top:calc(100% + 10px);left:50%;transform:translateX(-50%);white-space:nowrap;background:#151832;border:1px solid var(--line-2);padding:4px 9px;border-radius:8px;font:500 12px var(--font);color:var(--text);pointer-events:none;z-index:5}
+.spacer{flex:1}
+
+.capsule{display:flex;align-items:center;gap:var(--s3);height:40px;padding:0 6px 0 14px;border-radius:999px;background:var(--glass-2);border:1px solid var(--line);backdrop-filter:blur(14px);transition:background .2s,border-color .2s,box-shadow .3s;white-space:nowrap}
+.capsule:hover{border-color:var(--line-2);background:var(--glass-hi)}
+.capsule .dot{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 10px var(--ok);animation:pulse 2.4s infinite}
+.capsule .sep{width:1px;height:16px;background:var(--line-2)}
+.capsule .stat{display:flex;align-items:center;gap:5px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.capsule .stat b{color:var(--text);font-weight:600}
+.capsule .show{display:flex;align-items:center;gap:6px;height:30px;padding:0 12px;border-radius:999px;background:rgba(149,131,255,.18);color:#d9d3ff;font-weight:600;font-size:13px}
+.capsule.cta{padding:0 18px;background:linear-gradient(135deg,#6f5bff,#2fb8ff);border-color:transparent;color:#fff;font-weight:600;box-shadow:0 0 0 0 rgba(111,91,255,.6);animation:ctaGlow 2.6s infinite}
+.capsule.cta:hover{filter:brightness(1.1)}
+.capsule.hit{box-shadow:0 0 0 3px rgba(95,227,255,.5),0 0 40px rgba(95,227,255,.6)}
+.qchip{display:flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;background:rgba(255,198,92,.14);color:var(--warn);font-size:13px;font-weight:600;border:1px solid rgba(255,198,92,.3)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes ctaGlow{0%{box-shadow:0 0 0 0 rgba(111,91,255,.55)}70%{box-shadow:0 0 0 12px rgba(111,91,255,0)}100%{box-shadow:0 0 0 0 rgba(111,91,255,0)}}
+
+/* headset card */
+.hcard{position:fixed;top:calc(var(--top) - 4px);right:var(--s5);width:min(400px,calc(100vw - 32px));z-index:40;border-radius:var(--r-l);background:#0e1024;border:1px solid var(--line-2);backdrop-filter:blur(20px);box-shadow:0 30px 80px rgba(0,0,0,.6);padding:var(--s4);
+  transform-origin:top right;transform:scale(.94) translateY(-6px);opacity:0;pointer-events:none;transition:.22s var(--ease)}
+.hcard.open{transform:none;opacity:1;pointer-events:auto}
+.hcard h3{margin:0;font:600 16px var(--font-d)}
+.hcard .sub{color:var(--muted);font-size:13px}
+.sbs{display:flex;gap:6px;padding:8px;border-radius:18px;background:#000;margin:var(--s3) 0;position:relative}
+.sbs .eye{flex:1;aspect-ratio:16/11;border-radius:42% 42% 38% 38%/46% 46% 40% 40%;overflow:hidden;position:relative}
+.sbs .eye svg{width:100%;height:100%;display:block}
+.sbs .eye::after{content:"";position:absolute;inset:0;background:radial-gradient(closest-side,transparent 70%,rgba(0,0,0,.75));pointer-events:none}
+.sbs .live{position:absolute;left:14px;top:14px;font:700 10px var(--font);letter-spacing:.1em;color:#fff;background:rgba(255,60,90,.85);padding:2px 6px;border-radius:5px;z-index:2}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s2);margin-bottom:var(--s3)}
+.stats div{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.stats small{display:block;color:var(--faint);font-size:11px}
+.stats b{font:600 15px var(--font-d);font-variant-numeric:tabular-nums}
+.bars{display:inline-flex;gap:2px;align-items:flex-end;height:14px;vertical-align:-1px}
+.bars i{width:4px;border-radius:1px;background:var(--line-2)}
+.bars i.on{background:var(--ok)}
+.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s2)}
+.adv-line{margin-top:var(--s3);font-size:12px;color:var(--faint);display:flex;justify-content:space-between}
+
+/* ---------- buttons ---------- */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:38px;padding:0 16px;border-radius:12px;background:rgba(255,255,255,.07);border:1px solid var(--line);font-weight:600;font-size:13.5px;transition:background .15s,border-color .15s,transform .1s,filter .15s;white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.12);border-color:var(--line-2)}
+.btn:active{transform:scale(.97)}
+.btn.pri{background:linear-gradient(135deg,#7a66ff,#3aa8ff);border-color:transparent;color:#fff;box-shadow:0 6px 20px rgba(90,110,255,.35)}
+.btn.pri:hover{filter:brightness(1.1)}
+.btn.ghost{background:none;border-color:transparent;color:var(--muted)}
+.btn.ghost:hover{color:var(--text);background:rgba(255,255,255,.06)}
+.btn.danger{color:#ffb3bf;border-color:rgba(255,107,128,.3);background:rgba(255,107,128,.08)}
+.btn.danger:hover{background:rgba(255,107,128,.16)}
+.btn.sm{height:30px;padding:0 11px;font-size:12.5px;border-radius:9px}
+.btn.lg{height:48px;padding:0 24px;font-size:15px;border-radius:14px}
+.btn.icon{width:38px;padding:0}
+.btn.sm.icon{width:30px}
+.btn.tile{flex-direction:column;height:auto;padding:12px 6px;gap:6px;font-size:12.5px}
+.btn[disabled]{opacity:.45;pointer-events:none}
+
+/* ---------- orbit ---------- */
+.stage{position:fixed;inset:0;z-index:1}
+.scene{position:absolute;left:0;right:0;top:var(--top);bottom:52px;transition:transform .6s var(--ease-io),opacity .45s ease}
+.scene.diving{transform:scale(2.6);opacity:0}
+.orbit-line{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.planet-wrap{position:absolute;left:0;top:0;width:0;height:0}
+.planet{--size:96px;--d:1;position:absolute;left:calc(var(--size) / -2);top:calc(var(--size) / -2);width:var(--size);height:var(--size);border-radius:50%;
+  transform:scale(var(--d));transition:transform .45s var(--ease),filter .3s;filter:saturate(.85) brightness(.82)}
+.planet .ball{position:absolute;inset:0;border-radius:50%;
+  background:radial-gradient(circle at 32% 28%,var(--c1),var(--c2) 48%,var(--c3) 100%);
+  box-shadow:inset -14px -18px 34px rgba(0,0,0,.55),inset 6px 6px 18px rgba(255,255,255,.12);overflow:hidden}
+.planet .ball::before{content:"";position:absolute;inset:-10%;border-radius:50%;opacity:.35;mix-blend-mode:soft-light;
+  background:repeating-linear-gradient(-18deg,rgba(255,255,255,.5) 0 6%,transparent 6% 14%,rgba(0,0,0,.4) 14% 19%,transparent 19% 27%);animation:spin 40s linear infinite}
+.planet .ball .ico{position:absolute;inset:0;display:grid;place-items:center;color:rgba(255,255,255,.88);filter:drop-shadow(0 2px 6px rgba(0,0,0,.4))}
+.planet .ball .ico svg{width:34%;height:34%;stroke-width:1.6}
+.planet .glow{position:absolute;inset:-30%;border-radius:50%;background:radial-gradient(closest-side,var(--c2),transparent);opacity:0;transition:opacity .4s;filter:blur(8px)}
+.planet .ring{position:absolute;left:-34%;right:-34%;top:38%;height:24%;border-radius:50%;border:3px solid color-mix(in srgb,var(--c1) 70%,transparent);transform:rotate(-14deg);box-shadow:0 0 12px color-mix(in srgb,var(--c2) 60%,transparent);pointer-events:none}
+.planet .ring.back{clip-path:inset(0 0 50% 0);z-index:-1}
+.planet .ring.front{clip-path:inset(50% 0 0 0)}
+.planet .label{position:absolute;left:50%;top:calc(100% + 14px);transform:translateX(-50%) scale(calc(1 / var(--d)));transform-origin:top center;text-align:center;white-space:nowrap;pointer-events:none;transition:transform .45s var(--ease)}
+.planet .label b{display:block;font:600 15px var(--font-d);color:var(--muted);transition:color .3s,font-size .3s}
+.planet .label span{display:block;font-size:12.5px;color:var(--accent-2);opacity:0;transform:translateY(-4px);transition:.3s var(--ease)}
+.planet .orbit-moon{position:absolute;width:12%;height:12%;border-radius:50%;background:#d8dcf5;top:50%;left:50%;margin:-6%;animation:moon 9s linear infinite;box-shadow:inset -2px -2px 4px rgba(0,0,0,.5)}
+.planet.focus{filter:none;z-index:3}
+.planet.focus .glow{opacity:.55}
+.planet.focus .label b{color:var(--text);font-size:19px}
+.planet.focus .label span{opacity:1;transform:none}
+.planet:focus-visible{outline:none}
+.planet:focus-visible .ball{outline:2px solid var(--accent-2);outline-offset:6px}
+.planet .notif{position:absolute;right:2%;top:2%;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:var(--warn);color:#2a1a00;font:700 12px/22px var(--font);text-align:center;box-shadow:0 0 0 3px var(--bg)}
+.arrive .planet-wrap{animation:arrive .9s var(--ease) backwards;animation-delay:calc(var(--i) * 70ms + .1s)}
+@keyframes arrive{from{opacity:0;transform:translate(var(--fx),var(--fy)) scale(.2)}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes moon{from{transform:rotate(0) translateX(calc(var(--size) * .78)) rotate(0)}to{transform:rotate(360deg) translateX(calc(var(--size) * .78)) rotate(-360deg)}}
+
+/* hub (headset at the centre of the orbit) */
+.hub{position:absolute;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;width:var(--hw,300px)}
+.hub .sbs{margin:0;width:100%;padding:6px;border-radius:16px;box-shadow:0 0 0 1px var(--line-2),0 0 60px rgba(95,140,255,.18);cursor:pointer;transition:box-shadow .2s,transform .2s}
+.hub .sbs:hover{box-shadow:0 0 0 1px var(--accent-2),0 0 60px rgba(95,227,255,.3);transform:translateY(-2px)}
+.hub .cap{font-size:13px;color:var(--muted)}
+.hub .cap b{color:var(--text);font-weight:600}
+.hub .mini{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}
+.hub .prog{width:110px;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.hub .prog i{display:block;height:100%;background:var(--accent-2)}
+.hub.off .sbs{filter:grayscale(1) brightness(.35)}
+.hub .offmsg{position:absolute;left:50%;top:6px;transform:translateX(-50%);font-weight:600;font-size:13px;color:var(--text);display:flex;align-items:center;gap:6px;white-space:nowrap;padding-top:18px}
+
+.footer{position:absolute;left:0;right:0;bottom:0;height:52px;display:flex;align-items:center;justify-content:center;gap:var(--s5);padding:0 var(--s5) 0 110px;color:var(--faint);font-size:12.5px;transition:opacity .3s}
+.footer span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.footer .msg{color:var(--warn);font-weight:500}
+.diving ~ .footer{opacity:0}
+
+/* ---------- panels ---------- */
+.panel{position:fixed;left:0;right:0;bottom:0;top:var(--top);z-index:10;overflow:hidden;
+  clip-path:circle(0px at var(--px,50%) var(--py,50%));transition:clip-path .62s var(--ease-io);visibility:hidden;
+  background:radial-gradient(90% 60% at 50% -10%,color-mix(in srgb,var(--pc) 30%,transparent),transparent 70%),linear-gradient(#070818,#05060f)}
+.panel.open{clip-path:circle(150vmax at var(--px,50%) var(--py,50%));visibility:visible}
+.panel.instant{transition:none}
+.panel-in{height:100%;overflow:auto;padding:var(--s4) var(--s6) var(--s7)}
+.panel .bigplanet{position:absolute;right:-140px;top:-180px;width:420px;height:420px;border-radius:50%;opacity:.28;pointer-events:none;
+  background:radial-gradient(circle at 32% 28%,var(--c1),var(--c2) 48%,var(--c3) 100%);box-shadow:inset -40px -50px 90px rgba(0,0,0,.7)}
+.ph{position:relative;display:flex;align-items:center;gap:var(--s4);margin:0 auto var(--s5);max-width:1180px}
+.back{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 12px 0 10px;border-radius:12px;color:var(--muted);border:1px solid var(--line);background:rgba(255,255,255,.04);font-weight:600;font-size:13px;transition:.15s}
+.back:hover{color:var(--text);border-color:var(--line-2);background:rgba(255,255,255,.08)}
+.ph h1{margin:0;font:650 28px/1.1 var(--font-d);letter-spacing:-.01em}
+.ph p{margin:2px 0 0;color:var(--muted)}
+.ph .right{margin-left:auto;display:flex;align-items:center;gap:var(--s2)}
+.wrap{max-width:1180px;margin:0 auto;position:relative}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:var(--r-l);padding:var(--s5);backdrop-filter:blur(14px)}
+.card h2{margin:0 0 4px;font:600 17px var(--font-d)}
+.card .hint{margin:0 0 var(--s4);color:var(--muted);font-size:13px}
+.card-h{display:flex;align-items:flex-start;gap:var(--s3);margin-bottom:var(--s4)}
+.card-h .right{margin-left:auto;display:flex;gap:var(--s2)}
+.cols{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(290px,1fr);gap:var(--s4);align-items:start}
+.stack{display:grid;gap:var(--s4)}
+.row{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
+.muted{color:var(--muted)} .faint{color:var(--faint)}
+.eyebrow{font:700 11px var(--font);letter-spacing:.14em;text-transform:uppercase;color:var(--accent-2)}
+.chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line);font-size:12px;color:var(--muted)}
+.chip.ok{color:var(--ok);border-color:rgba(79,227,160,.3);background:rgba(79,227,160,.08)}
+.chip.warn{color:var(--warn);border-color:rgba(255,198,92,.3);background:rgba(255,198,92,.08)}
+.chip.vio{color:#d6cfff;border-color:rgba(149,131,255,.35);background:rgba(149,131,255,.12)}
+.field{display:grid;gap:6px;margin-bottom:var(--s4)}
+.field label,.lbl{font-size:12.5px;font-weight:600;color:var(--muted)}
+.input{height:40px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--line-2);padding:0 12px;width:100%;transition:border-color .15s,box-shadow .15s}
+.input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(149,131,255,.25)}
+.input.mono{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px}
+.addr{display:flex;gap:6px;align-items:center;padding:6px;border-radius:14px;background:rgba(0,0,0,.35);border:1px solid var(--line)}
+.addr .input{border:0;background:transparent;height:34px;box-shadow:none}
+.addr .input:focus{box-shadow:none}
+.screen{border-radius:16px;overflow:hidden;background:#000;aspect-ratio:16/9;width:min(100%,calc(52vh * 16 / 9));margin:var(--s3) auto;position:relative;border:1px solid var(--line)}
+.screen > svg{display:block;width:100%;height:100%}
+.screen .tag{position:absolute;left:12px;bottom:12px;width:max-content;max-width:calc(100% - 70px);white-space:nowrap}
+.screen .veil{position:absolute;inset:0;display:grid;place-items:center;background:rgba(4,5,13,.72);text-align:center;color:var(--muted);backdrop-filter:blur(4px)}
+.keys{display:flex;flex-wrap:wrap;gap:6px}
+.list{display:grid;gap:8px}
+.item{display:flex;align-items:center;gap:var(--s3);padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.035);border:1px solid var(--line);transition:background .15s,border-color .15s}
+.item:hover{background:rgba(255,255,255,.06)}
+.item.active{border-color:rgba(149,131,255,.5);background:rgba(149,131,255,.1)}
+.item .grow{flex:1;min-width:0}
+.item .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .s{font-size:12px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pbar{height:4px;border-radius:2px;background:rgba(255,255,255,.1);overflow:hidden}
+.pbar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--accent-2));border-radius:2px;transition:width .9s linear}
+.thumb{width:96px;aspect-ratio:16/9;border-radius:10px;flex:none;position:relative;overflow:hidden}
+.thumb::after{content:"";position:absolute;inset:0;background:radial-gradient(circle at 70% 30%,rgba(255,255,255,.25),transparent 50%)}
+.dotlive{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 8px var(--ok);flex:none}
+.dotoff{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+
+/* watch */
+.np{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:var(--s5);align-items:center}
+.np .art{max-height:40vh;width:100%;aspect-ratio:16/9;border-radius:18px;overflow:hidden;position:relative;border:1px solid var(--line)}
+.np .art > svg{width:100%;height:100%;display:block}
+.np .art .i{width:40px;height:40px}
+.np h3{margin:4px 0 2px;font:650 22px var(--font-d)}
+.np .ctrls{display:flex;gap:8px;margin-top:var(--s4);align-items:center}
+.np .time{display:flex;justify-content:space-between;font-size:12px;color:var(--faint);margin-top:6px;font-variant-numeric:tabular-nums}
+.cw{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:var(--s3)}
+.cw-card{border-radius:16px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--line);transition:transform .2s var(--ease),border-color .2s;position:relative}
+.cw-card:hover{transform:translateY(-3px);border-color:var(--line-2)}
+.cw-card .cover{aspect-ratio:16/9;position:relative;display:grid;place-items:center}
+.cw-card .cover .playb{width:46px;height:46px;border-radius:50%;background:rgba(0,0,0,.45);display:grid;place-items:center;backdrop-filter:blur(6px);opacity:0;transition:.2s;border:1px solid rgba(255,255,255,.3)}
+.cw-card:hover .playb,.cw-card:focus-within .playb{opacity:1}
+.cw-card .meta{padding:10px 12px 12px}
+.cw-card .rm{position:absolute;right:8px;top:8px;opacity:0;transition:.2s}
+.cw-card:hover .rm,.cw-card:focus-within .rm{opacity:1}
+
+/* gallery */
+.folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:var(--s3)}
+.folder{border-radius:18px;background:rgba(255,255,255,.04);border:1px solid var(--line);overflow:hidden;transition:transform .2s var(--ease),border-color .2s}
+.folder:hover{transform:translateY(-3px);border-color:var(--line-2)}
+.mosaic{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr;gap:3px;aspect-ratio:16/10;padding:3px}
+.mosaic i{border-radius:10px}
+.mosaic i:first-child{grid-row:span 2}
+.folder.missing .mosaic{filter:grayscale(1) brightness(.5)}
+.folder .meta{padding:10px 12px 12px}
+.folder .acts{display:flex;gap:4px;margin-top:8px}
+.add-tile{border:1.5px dashed var(--line-2);border-radius:18px;display:grid;place-items:center;min-height:200px;color:var(--muted);text-align:center;gap:8px;transition:.2s;padding:var(--s4)}
+.add-tile:hover{border-color:var(--accent);color:var(--text);background:rgba(149,131,255,.06)}
+.add-tile .plus{width:48px;height:48px;border-radius:50%;background:rgba(149,131,255,.15);display:grid;place-items:center;margin:0 auto 6px;color:#d6cfff}
+
+/* games */
+.games{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:var(--s4)}
+.game{border-radius:18px;overflow:hidden;background:rgba(255,255,255,.04);border:1px solid var(--line);transition:transform .25s var(--ease),box-shadow .25s,border-color .2s;position:relative}
+.game:hover,.game:focus-within{transform:translateY(-4px) scale(1.02);box-shadow:0 20px 40px rgba(0,0,0,.5);border-color:var(--line-2)}
+.game .cover{aspect-ratio:3/4;position:relative}
+.game .cover svg{width:100%;height:100%;display:block}
+.game .meta{padding:10px 12px 12px;display:flex;align-items:center;gap:8px}
+.game .play{position:absolute;left:12px;right:12px;bottom:12px;opacity:0;transform:translateY(8px);transition:.25s var(--ease)}
+.game:hover .play,.game:focus-within .play{opacity:1;transform:none}
+.game .kind{position:absolute;left:10px;top:10px}
+
+/* family */
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:var(--s3)}
+.person{border-radius:20px;padding:var(--s5) var(--s4) var(--s4);text-align:center;background:rgba(255,255,255,.035);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:6px;position:relative;transition:border-color .2s,transform .2s var(--ease)}
+.person:hover{border-color:var(--line-2);transform:translateY(-2px)}
+.person.in{border-color:rgba(95,227,255,.45);background:linear-gradient(rgba(95,227,255,.07),rgba(255,255,255,.02))}
+.person .nm{font:600 16px var(--font-d);margin-top:6px}
+.person .tags{display:flex;gap:4px;flex-wrap:wrap;justify-content:center;min-height:26px}
+.person .acts{display:flex;gap:4px;margin-top:auto;padding-top:6px}
+.soon{position:relative}
+.soon .ribbon{position:absolute;right:var(--s5);top:var(--s5)}
+.soon .dis{opacity:.55;pointer-events:none;user-select:none}
+.rules{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s3)}
+.rule{padding:var(--s4);border-radius:16px;background:rgba(0,0,0,.25);border:1px solid var(--line)}
+.rule h4{margin:8px 0 4px;font:600 14px var(--font-d)}
+.rule p{margin:0 0 10px;font-size:12.5px;color:var(--faint)}
+
+/* settings */
+.set{display:flex;align-items:center;gap:var(--s4);padding:14px 0;border-bottom:1px solid var(--line)}
+.set:last-child{border-bottom:0}
+.set .grow{flex:1;min-width:0}
+.set .t{font-weight:600}
+.set .s{font-size:12.5px;color:var(--faint)}
+.sw{width:44px;height:26px;border-radius:13px;background:rgba(255,255,255,.14);position:relative;transition:background .2s;flex:none}
+.sw::after{content:"";position:absolute;left:3px;top:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .25s var(--ease);box-shadow:0 2px 6px rgba(0,0,0,.4)}
+.sw[aria-checked="true"]{background:linear-gradient(135deg,#7a66ff,#3aa8ff)}
+.sw[aria-checked="true"]::after{transform:translateX(18px)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:200px;height:6px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--v,30%),rgba(255,255,255,.14) var(--v,30%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.5);cursor:pointer}
+details.adv{margin-top:var(--s4)}
+details.adv summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:600;padding:10px 0}
+details.adv summary::-webkit-details-marker{display:none}
+details.adv summary .i{transition:transform .2s}
+details.adv[open] summary .i{transform:rotate(90deg)}
+.logs{height:240px;overflow:auto;background:#02030a;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font:12px/1.6 Consolas,"Cascadia Mono",monospace;color:#b9bedf}
+.logs div{white-space:pre;overflow:hidden;text-overflow:ellipsis}
+.logs .w{color:var(--warn)} .logs .d{color:var(--faint)} .logs .k{color:var(--accent-2)}
+.health{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s2);margin-bottom:var(--s4)}
+.health div{padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.health small{display:block;color:var(--faint);font-size:11.5px}
+.health b{font:600 14px var(--font-d)}
+
+/* ---------- modal ---------- */
+.modal-bg{position:fixed;inset:0;z-index:60;background:rgba(2,3,10,.62);backdrop-filter:blur(6px);display:grid;place-items:center;padding:var(--s4);opacity:0;transition:opacity .2s}
+.modal-bg.open{opacity:1}
+.modal{width:min(480px,100%);max-height:calc(100vh - 32px);overflow:auto;border-radius:var(--r-l);background:#0f1129;border:1px solid var(--line-2);box-shadow:0 40px 100px rgba(0,0,0,.7);padding:var(--s5);transform:translateY(10px) scale(.97);transition:transform .25s var(--ease)}
+.modal.wide{width:min(700px,100%)}
+.modal .pair{gap:var(--s5)}
+.modal .qr-planet{width:200px;height:200px}
+.modal .qr-planet .qr{width:124px;height:124px}
+.modal .code span{width:36px;height:48px;font-size:24px}
+.modal .code{margin-left:0!important}
+.modal-bg.open .modal{transform:none}
+.modal h2{margin:0 0 4px;font:650 20px var(--font-d)}
+.modal .hint{margin:0 0 var(--s4);color:var(--muted)}
+.modal .foot{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s5)}
+.swatches{display:flex;gap:8px;flex-wrap:wrap}
+.swatches label{position:relative}
+.swatches input{position:absolute;opacity:0}
+.swatches span{display:block;width:30px;height:30px;border-radius:50%;background:var(--c);cursor:pointer;transition:transform .15s;box-shadow:inset 0 -3px 6px rgba(0,0,0,.3)}
+.swatches input:checked+span{box-shadow:0 0 0 2px #0f1129,0 0 0 4px var(--c),0 0 14px var(--c);transform:scale(1.08)}
+.swatches input:focus-visible+span{outline:2px solid var(--accent-2);outline-offset:5px}
+.pin{display:flex;gap:8px}
+.pin input{width:46px;height:54px;text-align:center;font:600 22px var(--font-d);border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--line-2)}
+.pin input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(149,131,255,.25)}
+.pin.err{animation:shake .4s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.seg{display:inline-flex;padding:3px;border-radius:12px;background:rgba(0,0,0,.35);border:1px solid var(--line)}
+.seg button{height:32px;padding:0 14px;border-radius:9px;font-weight:600;font-size:13px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:rgba(149,131,255,.25);color:var(--text)}
+.picker{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.picker label{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.picker label:last-child{border-bottom:0}
+.picker label:hover{background:rgba(255,255,255,.04)}
+.picker input{accent-color:var(--accent)}
+.covers{display:flex;gap:8px}
+.covers label input{position:absolute;opacity:0}
+.covers label span{display:block;width:44px;height:58px;border-radius:8px;background:var(--g);cursor:pointer}
+.covers input:checked+span{box-shadow:0 0 0 2px #0f1129,0 0 0 4px var(--accent)}
+
+/* pairing */
+.pair{display:grid;grid-template-columns:auto 1fr;gap:var(--s6);align-items:center}
+.qr-planet{position:relative;width:250px;height:250px;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(circle at 32% 28%,#bfe9ff,#3d8bff 48%,#0d2a7a 100%);box-shadow:inset -26px -30px 60px rgba(0,0,0,.6),0 0 80px rgba(61,139,255,.35)}
+.qr-planet .ring{position:absolute;inset:-22px;border-radius:50%;border:1.5px dashed rgba(95,227,255,.4);animation:spin 30s linear infinite}
+.qr-planet .qr{width:150px;height:150px;padding:10px;background:#fff;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+.qr-planet .qr svg{display:block;width:100%;height:100%}
+.qr-planet.joined{background:radial-gradient(circle at 32% 28%,#c8ffe9,#2fd39a 48%,#0b5642 100%);box-shadow:inset -26px -30px 60px rgba(0,0,0,.6),0 0 90px rgba(47,211,154,.5)}
+.code{display:flex;gap:6px;font:650 30px var(--font-d);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.code span{width:42px;height:54px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.06);border:1px solid var(--line-2)}
+.code .gap{width:10px;background:none;border:0}
+.steps-l{margin:0;padding:0;list-style:none;display:grid;gap:10px}
+.steps-l li{display:flex;gap:10px;align-items:flex-start;color:var(--muted)}
+.steps-l li b{color:var(--text)}
+.steps-l .n{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;background:rgba(149,131,255,.2);color:#d6cfff;font-weight:700;font-size:12px}
+.url{font-family:Consolas,monospace;color:var(--accent-2)}
+.demo-btn{border:1px dashed rgba(255,198,92,.5);color:var(--warn);border-radius:9px;padding:4px 10px;font-size:12px}
+
+/* ---------- setup (first run) ---------- */
+.setup{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow:auto;padding:56px var(--s5) var(--s5);background:radial-gradient(60% 60% at 50% 50%,rgba(20,18,60,.35),rgba(4,5,13,.55));opacity:0;pointer-events:none;transition:opacity .6s}
+.setup.open{opacity:1;pointer-events:auto}
+.setup .dots{position:absolute;top:24px;left:50%;transform:translateX(-50%);display:flex;gap:8px}
+.setup .dots i{width:28px;height:4px;border-radius:2px;background:rgba(255,255,255,.14);transition:background .3s}
+.setup .dots i.on{background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+.setup .skip{position:absolute;top:16px;right:20px}
+.sstep{width:min(820px,100%);text-align:center;animation:stepIn .7s var(--ease) both}
+@keyframes stepIn{from{opacity:0;transform:translateY(18px) scale(.98)}}
+.sstep h1{font:650 clamp(34px,5.4vw,64px)/1.05 var(--font-d);margin:0 0 12px;letter-spacing:-.02em}
+.sstep h2{font:650 clamp(26px,3.4vw,38px)/1.1 var(--font-d);margin:0 0 8px}
+.sstep .lead{font-size:16px;color:var(--muted);margin:0 auto var(--s6);max-width:600px;text-wrap:balance}
+.welcome-title span{display:inline-block;opacity:0;transform:translateY(20px);filter:blur(8px);animation:letter .8s var(--ease) forwards}
+@keyframes letter{to{opacity:1;transform:none;filter:none}}
+.welcome-title .grad{background:linear-gradient(90deg,#a99bff,#5fe3ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.boot{display:inline-grid;gap:10px;text-align:left;margin:0 auto var(--s6);padding:var(--s4) var(--s5);border-radius:18px;background:rgba(10,12,30,.6);border:1px solid var(--line);min-width:330px}
+.boot div{display:flex;align-items:center;gap:10px;color:var(--faint);transition:color .3s}
+.boot div.done{color:var(--text)}
+.boot .st{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none}
+.boot .spin{border:2px solid rgba(255,255,255,.15);border-top-color:var(--accent-2);animation:spin .8s linear infinite}
+.boot .ok{background:rgba(79,227,160,.2);color:var(--ok)}
+.boot .ok svg{width:13px;height:13px}
+.setup-card{display:grid;grid-template-columns:auto 1fr;gap:var(--s6);text-align:left;align-items:center;padding:var(--s6);border-radius:28px;background:rgba(12,14,34,.78);border:1px solid var(--line-2);backdrop-filter:blur(18px)}
+.setup-actions{display:flex;justify-content:center;gap:var(--s3);margin-top:var(--s5)}
+.headset-ill{width:min(420px,80vw);margin:0 auto var(--s4);display:block}
+.headset-ill .ph-slide{animation:slide 3.2s var(--ease) infinite}
+@keyframes slide{0%,15%{transform:translateY(-70px);opacity:0}35%{opacity:1}55%,85%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+.tips{display:flex;justify-content:center;gap:var(--s3);flex-wrap:wrap;margin-bottom:var(--s4)}
+.tips div{display:flex;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--muted);font-size:13px}
+
+/* ---------- beam / toast ---------- */
+.beam{position:fixed;inset:0;z-index:70;pointer-events:none;width:100%;height:100%}
+.beam-dot{position:fixed;z-index:71;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;box-shadow:0 0 12px 4px var(--accent-2),0 0 30px 10px rgba(149,131,255,.6);pointer-events:none}
+.toasts{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:80;display:grid;gap:8px;justify-items:center;pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;padding:10px 16px 10px 12px;border-radius:14px;background:rgba(20,22,48,.95);border:1px solid var(--line-2);box-shadow:0 14px 40px rgba(0,0,0,.5);animation:toastIn .35s var(--ease);max-width:min(520px,90vw)}
+.toast .ti{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:rgba(95,227,255,.15);color:var(--accent-2);flex:none}
+.toast.warn .ti{background:rgba(255,198,92,.15);color:var(--warn)}
+.toast b{display:block;font-size:13.5px}
+.toast small{color:var(--muted);font-size:12.5px}
+.toast.out{animation:toastOut .3s forwards}
+@keyframes toastIn{from{opacity:0;transform:translateY(12px) scale(.96)}}
+@keyframes toastOut{to{opacity:0;transform:translateY(8px)}}
+
+/* ---------- demo pill (not part of design) ---------- */
+.demo{position:fixed;left:12px;bottom:12px;z-index:90;font:12px/1.3 Consolas,monospace}
+.demo>button{padding:5px 10px;border-radius:999px;background:#2b2200;color:#ffd77a;border:1px dashed #ffcc4d;opacity:.75}
+.demo>button:hover{opacity:1}
+.demo .menu{position:absolute;bottom:34px;left:0;width:230px;background:#1a1500;border:1px dashed #ffcc4d;border-radius:10px;padding:10px;display:none;color:#ffe3a3}
+.demo.open .menu{display:block}
+.demo .menu p{margin:6px 0 4px;color:#c9a64f}
+.demo .menu button{display:inline-block;margin:2px;padding:4px 8px;border-radius:6px;background:#3a2e00;color:#ffe3a3;font:12px Consolas,monospace}
+.demo .menu button:hover{background:#574500}
+.demo .menu button.on{background:#ffcc4d;color:#1a1500}
+
+/* stopped */
+.stopped{position:fixed;inset:0;z-index:85;display:grid;place-items:center;text-align:center;background:rgba(4,5,13,.92)}
+
+/* ---------- responsive ---------- */
+@media (max-width:1100px){
+  .cols{grid-template-columns:1fr}
+  .who-label{display:none}
+  .rules{grid-template-columns:1fr 1fr}
+}
+@media (max-width:980px){
+  .top{padding:0 var(--s4);gap:var(--s3)}
+  .capsule .stat.hide-s{display:none}
+  .panel-in{padding:var(--s4) var(--s4) var(--s7)}
+  .np{grid-template-columns:1fr}
+  .health{grid-template-columns:1fr 1fr}
+  .footer .hide-s{display:none}
+}
+@media (max-width:720px){
+  .pair{grid-template-columns:1fr;justify-items:center;gap:var(--s5)}
+  .setup-card{grid-template-columns:1fr;justify-items:center;padding:var(--s5)}
+}
+@media (max-height:680px){
+  .sstep h2{font-size:28px}
+  .setup-card .av.lg{width:110px!important;height:110px!important;font-size:46px!important}
+  .setup-card .field{margin-bottom:12px}
+  .sstep .lead{margin-bottom:var(--s4)}
+  .boot{margin-bottom:var(--s4)}
+  .qr-planet{width:200px;height:200px}
+  .qr-planet .qr{width:120px;height:120px}
+  .setup-card{padding:var(--s5)}
+  .headset-ill{width:300px}
+  .ph{margin-bottom:var(--s4)}
+}
+.still *,.still *::before,.still *::after{animation-delay:0s!important;animation-duration:.001s!important;transition:none!important}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body>
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="nebula" aria-hidden="true"></div>
+
+<header class="top" id="top">
+  <div class="brand" aria-label="MVR"><div class="lens"><i></i><i></i></div>MVR</div>
+  <div class="who" id="who" role="group" aria-label="Who is in the headset"></div>
+  <div class="spacer"></div>
+  <div id="queueChip"></div>
+  <button class="capsule" id="capsule" aria-haspopup="dialog" aria-expanded="false"></button>
+</header>
+
+<div class="hcard" id="hcard" role="dialog" aria-label="Headset"></div>
+
+<main class="stage" id="stage">
+  <div class="scene" id="scene">
+    <svg class="orbit-line" id="orbitLine" aria-hidden="true"></svg>
+    <div class="hub" id="hub"></div>
+    <div id="planets" role="toolbar" aria-label="Areas"></div>
+  </div>
+  <div class="footer" id="footer"></div>
+</main>
+
+<section class="panel" id="panel" aria-live="polite"></section>
+<section class="setup" id="setup" aria-modal="true" role="dialog" aria-label="Welcome to MVR"></section>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<div class="demo" id="demo">
+  <div class="menu" id="demoMenu"></div>
+  <button id="demoBtn" title="Prototype controls (not part of the design)">Demo</button>
+</div>
+
+<script>
+"use strict";
+/* ============ icons ============ */
+const P = {
+  play:'<path d="M8 5.5v13l10.5-6.5z"/>', pause:'<path d="M9 5v14M15 5v14"/>', stop:'<rect x="6.5" y="6.5" width="11" height="11" rx="2"/>',
+  globe:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/>',
+  image:'<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M4 16l5-5 4 4 3-3 4 4"/><circle cx="9" cy="9.5" r="1.5"/>',
+  gamepad:'<path d="M6.5 8h11a4.5 4.5 0 0 1 4.3 5.8l-.4 1.3a3 3 0 0 1-5.1 1.1L15 15h-6l-1.3 1.2a3 3 0 0 1-5.1-1.1l-.4-1.3A4.5 4.5 0 0 1 6.5 8z"/><path d="M8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01"/>',
+  users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17" cy="9" r="2.6"/><path d="M17 14.5c2.4 0 4 1.5 4.6 4.5"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  film:'<rect x="3.5" y="5" width="17" height="14" rx="2"/><path d="M10 9.5v5l4-2.5z"/>',
+  left:'<path d="M19 12H5M11 6l-6 6 6 6"/>', right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  home:'<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>', recenter:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/>',
+  battery:'<rect x="2.5" y="8" width="16" height="8" rx="2"/><path d="M21 10.5v3"/>', wifi:'<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0M12 19.5h.01"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', x:'<path d="M6 6l12 12M18 6L6 18"/>', check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  chevR:'<path d="M9 6l6 6-6 6"/>', chevL:'<path d="M15 6l-6 6 6 6"/>', chevU:'<path d="M6 15l6-6 6 6"/>', chevD:'<path d="M6 9l6 6 6-6"/>',
+  refresh:'<path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/>', lock:'<rect x="5.5" y="11" width="13" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+  phone:'<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>', folder:'<path d="M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/>',
+  edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  keyboard:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7 14h10"/>',
+  copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>', power:'<path d="M12 3v8M6.5 6.5a8 8 0 1 0 11 0"/>',
+  send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>', private:'<path d="M3 3l18 18M10.6 6.1A10 10 0 0 1 12 6c5 0 9 6 9 6a17 17 0 0 1-3 3.5M6.6 6.6C4.2 8.2 3 12 3 12s4 6 9 6a8.6 8.6 0 0 0 4.2-1.1"/>',
+  window:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 9h18"/>', warn:'<path d="M12 3.5l9.5 17h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', headset:'<path d="M2.5 9.5a3 3 0 0 1 3-3h13a3 3 0 0 1 3 3v5a3 3 0 0 1-3 3h-3.2l-1.8-2.2h-3l-1.8 2.2H5.5a3 3 0 0 1-3-3z"/>',
+  rew:'<path d="M11 7l-6 5 6 5zM19 7l-6 5 6 5z"/>', ffw:'<path d="M13 7l6 5-6 5zM5 7l6 5-6 5z"/>', mute:'<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9.5l5 5M22 9.5l-5 5"/>',
+  full:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>', qr:'<rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+  star:'<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.6 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>', shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  download:'<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>', crown:'<path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z"/>'
+};
+const ic = (n, cls='') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]||''}</svg>`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = (s, r=document) => r.querySelector(s);
+const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+const fmt = s => { s = Math.max(0, Math.floor(s)); const m = Math.floor(s/60), x = s%60; return `${m}:${String(x).padStart(2,'0')}`; };
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
+
+/* ============ state ============ */
+const COLORS = ['#9583ff','#ff7ab6','#4fd1a5','#ffb547','#5fc8ff','#ff7a59','#c3e65a','#e0e4ff'];
+const AREAS = [
+  {id:'watch',   name:'Watch',    tag:'Theater and everything you are part-way through', c:['#ffc2ad','#ff6a4d','#6e1430'], icon:'film'},
+  {id:'browse',  name:'Browse',   tag:'Drive the web browser inside the headset',       c:['#c0e5ff','#3d8bff','#0c2670'], icon:'globe', moon:true},
+  {id:'gallery', name:'Gallery',  tag:'Photo and comic folders, per person',            c:['#f2d2ff','#b06bff','#3a157a'], icon:'image'},
+  {id:'games',   name:'Games',    tag:'Laptop games, played in the headset',            c:['#c6ffe8','#2fd39a','#0a5040'], icon:'gamepad', ring:true},
+  {id:'family',  name:'Family',   tag:'People, phones and house rules',                 c:['#fff2c2','#ffb547','#7f360a'], icon:'users'},
+  {id:'settings',name:'Settings', tag:'How MVR runs on this laptop',                    c:['#f4f6ff','#9aa6c4','#2c334d'], icon:'gear'}
+];
+const S = {
+  setupDone:false, connected:true, show:'theater', focus:0, area:null,
+  profiles:[
+    {id:'p1', name:'Alex', color:'#9583ff', pin:'1234', admin:true},
+    {id:'p2', name:'Mia',  color:'#ff7ab6', pin:'',     admin:false},
+    {id:'p3', name:'Leo',  color:'#4fd1a5', pin:'',     admin:false}
+  ],
+  inHeadset:'p2', libFor:null,
+  phones:[{id:'ph1', name:'Galaxy A08', model:'Samsung SM-A085F', online:true, seen:'Connected now', added:'14 Nov 2026'}],
+  legacyKey:true,
+  battery:78, fps:60, cpu:24, gpu:38, net:4, encoder:'Intel Quick Sync', ip:'192.168.1.20',
+  windows:[
+    {id:1, title:'YouTube', url:'https://www.youtube.com/', priv:false},
+    {id:2, title:'Solar System - Wikipedia', url:'https://en.wikipedia.org/wiki/Solar_System', priv:false},
+    {id:3, title:'New private window', url:'about:private', priv:true}
+  ],
+  activeWin:1, hist:{1:{list:['https://www.youtube.com/'],i:0},2:{list:['https://en.wikipedia.org/wiki/Solar_System'],i:0},3:{list:['about:private'],i:0}},
+  muted:false,
+  np:{title:'Coral Reef in 3D', src:'YouTube VR', pos:312, dur:1520, playing:true, hue:200},
+  cw:{
+    p2:[{title:'Coral Reef in 3D', src:'YouTube VR', pos:312, dur:1520, hue:200},{title:'Roller Coaster 360', src:'YouTube VR', pos:95, dur:410, hue:12},{title:'Moon Landing (SBS)', src:'Local file', pos:1800, dur:3100, hue:260}],
+    p1:[{title:'Northern Lights Timelapse', src:'YouTube VR', pos:200, dur:900, hue:150}],
+    p3:[]
+  },
+  gallery:{
+    p2:[{name:'Space Comics', path:'D:\\Comics\\Space', count:48, missing:false, h:[260,300,200]},{name:'Holiday 2026', path:'D:\\Photos\\Holiday 2026', count:212, missing:false, h:[30,190,50]},{name:'Drawings', path:'E:\\USB\\Mia drawings', count:17, missing:true, h:[330,10,60]}],
+    p1:[{name:'Wallpapers', path:'C:\\Users\\Alex\\Pictures\\Wallpapers', count:64, missing:false, h:[210,240,180]}],
+    p3:[{name:'Dino Comics', path:'D:\\Comics\\Dinos', count:30, missing:false, h:[120,90,40]}]
+  },
+  games:[
+    {name:'Star Hopper', kind:'exe', path:'C:\\Games\\StarHopper\\StarHopper.exe', title:'Star Hopper', opts:'-windowed', cover:0, art:'rocket'},
+    {name:'Kart Rush', kind:'exe', path:'C:\\Games\\KartRush\\kart.exe', title:'Kart Rush 2', opts:'', cover:1, art:'kart'},
+    {name:'Block Builders', kind:'web', path:'D:\\WebGames\\blocks', title:'Block Builders', opts:'', cover:2, art:'block'},
+    {name:'Puzzle Planet', kind:'web', path:'D:\\WebGames\\puzzle-planet', title:'Puzzle Planet', opts:'', cover:3, art:'puzzle'}
+  ],
+  settings:{home:'https://www.youtube.com/', zoom:1.3, brave:'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe', sound:false, openAtStart:true, tray:true, ytdlp:'2026.10.31', ytdlpNew:'2026.11.28'},
+  queue:[], logs:[], logFollow:true, logFilter:'', pairEnds:0, pairCode:'482913'
+};
+const COVERS = ['linear-gradient(160deg,#2b1b6e,#7a3cff 55%,#ff8a5c)','linear-gradient(160deg,#5a0f1e,#ff4d4d 50%,#ffc24d)','linear-gradient(160deg,#0f3b2e,#2fd39a 55%,#c6ff6a)','linear-gradient(160deg,#0b2350,#3d8bff 55%,#b7e9ff)','linear-gradient(160deg,#3a1240,#ff5fa2 55%,#ffd1e8)'];
+const prof = id => S.profiles.find(p => p.id === id);
+const area = id => AREAS.find(a => a.id === id);
+const curWin = () => S.windows.find(w => w.id === S.activeWin) || S.windows[0];
+const host = u => { try{ return new URL(u).hostname.replace(/^www\./,''); }catch(e){ return u; } };
+const SHOW_NAMES = {home:'Home', browser:'Browser', theater:'Theater', gallery:'Gallery', game:'Game'};
+
+/* ============ live frame mock (inline SVG) ============ */
+function frameSVG(mode){
+  const t = Date.now()/1000;
+  const F = 'font-family="Segoe UI,system-ui,sans-serif"';
+  let b = '';
+  if (mode === 'home'){
+    b += `<rect width="320" height="180" fill="#03040c"/>`;
+    for (let i=0;i<40;i++){ const x=(i*73)%320, y=(i*41)%180; b += `<circle cx="${x}" cy="${y}" r="${i%5?0.6:1}" fill="#fff" opacity="${0.3+(i%4)*0.15}"/>`; }
+    AREAS.forEach((a,i)=>{ const x=50+i*44, y=96+Math.sin((i/5)*Math.PI)*16, sel=i===Math.floor(t/3)%6; b += `<circle cx="${x}" cy="${y}" r="${sel?15:11}" fill="${a.c[1]}" opacity="${sel?1:.75}"/>${sel?`<circle cx="${x}" cy="${y}" r="20" fill="none" stroke="#fff" stroke-opacity=".6" stroke-dasharray="3 3"/>`:''}`; });
+    b += `<text x="160" y="40" ${F} font-size="13" fill="#fff" text-anchor="middle" font-weight="600">Look at a planet</text><text x="160" y="150" ${F} font-size="9" fill="#9aa" text-anchor="middle">Hold Start to open</text>`;
+  } else if (mode === 'theater'){
+    const p = S.np.pos/S.np.dur, hue = S.np.hue;
+    b += `<defs><linearGradient id="sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="hsl(${hue},80%,45%)"/><stop offset="1" stop-color="hsl(${hue+20},80%,10%)"/></linearGradient></defs><rect width="320" height="180" fill="url(#sea)"/>`;
+    for (let i=0;i<5;i++) b += `<path d="M${40+i*60} 0 L${20+i*60+ (t*3%20)} 180 L${60+i*60} 180Z" fill="#fff" opacity=".05"/>`;
+    for (let i=0;i<7;i++){ const x=((t*(12+i*3)+i*60)%380)-30, y=50+i*16+Math.sin(t+i)*6; b += `<g transform="translate(${x} ${y})"><ellipse rx="10" ry="5" fill="hsl(${(i*50+20)%360},90%,65%)"/><path d="M-9 0l-6 -5v10z" fill="hsl(${(i*50+20)%360},90%,55%)"/></g>`; }
+    b += `<path d="M0 160 Q40 140 80 158 T160 156 T240 150 T320 160 V180H0Z" fill="#1a0d2a" opacity=".7"/>`;
+    b += `<rect x="12" y="166" width="296" height="3" rx="1.5" fill="#fff" opacity=".2"/><rect x="12" y="166" width="${296*p}" height="3" rx="1.5" fill="#5fe3ff"/>`;
+    b += `<text x="12" y="20" ${F} font-size="10" fill="#fff" font-weight="600">${esc(S.np.title)}</text>`;
+    if (!S.np.playing) b += `<g transform="translate(160 90)"><circle r="18" fill="#000" opacity=".5"/><path d="M-5 -8v16M5 -8v16" stroke="#fff" stroke-width="3"/></g>`;
+  } else if (mode === 'gallery'){
+    b += `<rect width="320" height="180" fill="#0d0b16"/>`;
+    const hs = (S.gallery[S.inHeadset]||[])[0]?.h || [260,300,200];
+    b += `<rect x="70" y="18" width="180" height="144" rx="6" fill="#f4efe6"/>`;
+    const sel = Math.floor(t/2)%4;
+    [[78,26,80,60],[162,26,80,60],[78,90,164,64]].forEach((r,i)=>{ b += `<rect x="${r[0]}" y="${r[1]}" width="${r[2]}" height="${r[3]}" fill="hsl(${hs[i%3]+sel*20},70%,${55-i*5}%)" stroke="#222" stroke-width="2"/>`; });
+    b += `<circle cx="118" cy="56" r="12" fill="#fff" opacity=".8"/><ellipse cx="200" cy="122" rx="30" ry="9" fill="#fff" opacity=".5"/><rect x="186" y="34" width="44" height="16" rx="8" fill="#fff" stroke="#222"/>`;
+    b += `<text x="160" y="175" ${F} font-size="8" fill="#888" text-anchor="middle">Page ${sel+3} of 48</text>`;
+  } else if (mode === 'game'){
+    b += `<defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b1050"/><stop offset="1" stop-color="#ff7a59"/></linearGradient></defs><rect width="320" height="180" fill="url(#sky)"/>`;
+    b += `<circle cx="250" cy="50" r="20" fill="#ffd36b" opacity=".9"/><path d="M0 130 L60 90 L110 120 L170 70 L230 115 L280 85 L320 110 V180H0Z" fill="#2a1450"/><rect y="150" width="320" height="30" fill="#140a2a"/>`;
+    const x = 40 + (t*30)%240;
+    b += `<g transform="translate(${x} ${140 - Math.abs(Math.sin(t*3))*24})"><rect x="-7" y="-14" width="14" height="14" rx="3" fill="#5fe3ff"/><circle cx="3" cy="-9" r="2" fill="#000"/></g>`;
+    for (let i=0;i<4;i++) b += `<rect x="${(i*90+ (300 - (t*40)%300))%340-20}" y="${110-i%2*20}" width="40" height="8" rx="3" fill="#9583ff"/>`;
+    b += `<text x="12" y="20" ${F} font-size="10" fill="#fff" font-weight="700">SCORE ${String(Math.floor(t*7)%100000).padStart(5,'0')}</text>`;
+  } else { // browser
+    const w = curWin(), h = host(w.url);
+    if (w.priv || w.url === 'about:private'){
+      b += `<rect width="320" height="180" fill="#1b1430"/><circle cx="160" cy="74" r="20" fill="#3b2c66"/><path d="M148 74h24M152 68h16" stroke="#c6b8ff" stroke-width="3" stroke-linecap="round"/><text x="160" y="118" ${F} font-size="12" fill="#e6e0ff" text-anchor="middle" font-weight="600">Private window with Tor</text><text x="160" y="134" ${F} font-size="8" fill="#9b92c4" text-anchor="middle">Nothing you do here is saved</text>`;
+    } else if (h.includes('youtube')){
+      b += `<rect width="320" height="180" fill="#0f0f0f"/>`;
+      const sc = (t*4)%20;
+      for (let i=0;i<6;i++){ const x=10+(i%3)*102, y=28+Math.floor(i/3)*76-sc; b += `<rect x="${x}" y="${y}" width="96" height="54" rx="5" fill="hsl(${(i*57+200)%360},55%,${30+i*4}%)"/><rect x="${x}" y="${y+58}" width="80" height="4" rx="2" fill="#ddd"/><rect x="${x}" y="${y+65}" width="50" height="3" rx="1.5" fill="#777"/>`; }
+      b += `<rect width="320" height="20" fill="#181818"/><rect x="8" y="5" width="16" height="11" rx="3" fill="#ff0033"/><path d="M14 8v5l4-2.5z" fill="#fff"/><text x="28" y="14" ${F} font-size="9" fill="#fff" font-weight="700">YouTube</text><rect x="100" y="5" width="130" height="11" rx="5.5" fill="#222" stroke="#333"/>`;
+    } else if (h.includes('wikipedia')){
+      const title = decodeURIComponent((w.url.split('/wiki/')[1]||'Main Page').replace(/_/g,' '));
+      b += `<rect width="320" height="180" fill="#f8f9fa"/><rect width="320" height="22" fill="#fff" stroke="#ddd"/><circle cx="14" cy="11" r="6" fill="none" stroke="#333"/><text x="26" y="15" ${F} font-size="9" fill="#202122" font-weight="600">Wikipedia</text>`;
+      b += `<text x="14" y="44" font-family="Georgia,serif" font-size="16" fill="#202122">${esc(title).slice(0,26)}</text><rect x="14" y="50" width="200" height="1" fill="#a2a9b1"/>`;
+      for (let i=0;i<10;i++) b += `<rect x="14" y="${60+i*10}" width="${150+((i*37)%50)}" height="4" rx="2" fill="#c8ccd1"/>`;
+      b += `<rect x="232" y="58" width="76" height="64" fill="#eaecf0" stroke="#c8ccd1"/><circle cx="270" cy="88" r="16" fill="#ffb547"/><circle cx="292" cy="78" r="4" fill="#3d8bff"/>`;
+    } else {
+      b += `<rect width="320" height="180" fill="#f4f5fb"/><rect width="320" height="22" fill="#20243a"/><circle cx="12" cy="11" r="5" fill="#9583ff"/><text x="22" y="15" ${F} font-size="9" fill="#fff" font-weight="600">${esc(h).slice(0,40)}</text>`;
+      b += `<rect x="20" y="40" width="180" height="14" rx="3" fill="#20243a"/><rect x="20" y="62" width="250" height="5" rx="2" fill="#bbc"/><rect x="20" y="72" width="220" height="5" rx="2" fill="#bbc"/><rect x="20" y="92" width="88" height="66" rx="6" fill="#c9c3ff"/><rect x="116" y="92" width="88" height="66" rx="6" fill="#bfe7ff"/><rect x="212" y="92" width="88" height="66" rx="6" fill="#ffd9c2"/>`;
+    }
+    const z = S.settings.zoom; b += `<text x="314" y="176" ${F} font-size="7" fill="#888" text-anchor="end">${z.toFixed(1)}x</text>`;
+  }
+  return `<svg viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">${b}</svg>`;
+}
+const sbs = (live=true) => `<div class="sbs" data-sbs>${live?'<span class="live">LIVE</span>':''}<div class="eye" data-frame>${frameSVG(S.show)}</div><div class="eye" data-frame>${frameSVG(S.show)}</div></div>`;
+
+function coverSVG(g){
+  const cs = [['#2b1b6e','#7a3cff','#ff8a5c'],['#5a0f1e','#ff4d4d','#ffc24d'],['#0f3b2e','#2fd39a','#c6ff6a'],['#0b2350','#3d8bff','#b7e9ff'],['#3a1240','#ff5fa2','#ffd1e8']][g.cover%5];
+  let art = '';
+  if (g.art === 'rocket') art = `<g transform="translate(75 92) rotate(30)"><path d="M0 -40 C14 -26 14 10 10 24 H-10 C-14 10 -14 -26 0 -40Z" fill="#fff"/><circle cy="-10" r="7" fill="${cs[0]}"/><path d="M-10 14 L-22 30 L-10 26ZM10 14 L22 30 L10 26Z" fill="${cs[2]}"/><path d="M-6 26 Q0 50 6 26Z" fill="#ffd36b"/></g>`;
+  else if (g.art === 'kart') art = `<g transform="translate(75 120)"><rect x="-38" y="-18" width="76" height="22" rx="10" fill="#fff"/><rect x="-14" y="-34" width="26" height="18" rx="6" fill="${cs[2]}"/><circle cx="-24" cy="8" r="11" fill="#111"/><circle cx="24" cy="8" r="11" fill="#111"/><path d="M-70 40 H70" stroke="#fff" stroke-width="3" stroke-dasharray="10 8" opacity=".5"/></g>`;
+  else if (g.art === 'block') art = `<g transform="translate(75 108)">${[[-30,0],[0,0],[30,0],[-15,-26],[15,-26],[0,-52]].map((p,i)=>`<rect x="${p[0]-14}" y="${p[1]-14}" width="28" height="26" rx="3" fill="${['#fff',cs[2],'#ffd36b','#fff',cs[2],'#fff'][i]}" opacity=".95"/>`).join('')}</g>`;
+  else art = `<g transform="translate(75 100)"><circle r="36" fill="#fff" opacity=".95"/><path d="M-36 0 H36 M0 -36 V36" stroke="${cs[1]}" stroke-width="4"/><circle cx="18" cy="-18" r="8" fill="${cs[2]}"/><ellipse rx="56" ry="14" fill="none" stroke="#fff" stroke-width="3" transform="rotate(-18)" opacity=".7"/></g>`;
+  return `<svg viewBox="0 0 150 200" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="cg${g.cover}${g.art}" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="${cs[0]}"/><stop offset=".6" stop-color="${cs[1]}"/><stop offset="1" stop-color="${cs[2]}"/></linearGradient></defs><rect width="150" height="200" fill="url(#cg${g.cover}${g.art})"/>${art}<text x="12" y="186" font-family="Segoe UI Variable Display,Segoe UI,sans-serif" font-size="15" font-weight="700" fill="#fff">${esc(g.name)}</text></svg>`;
+}
+const thumbBg = h => `background:linear-gradient(135deg,hsl(${h},70%,45%),hsl(${(h+40)%360},70%,18%))`;
+
+function qrSVG(seed){
+  let s = 0; for (const ch of String(seed)) s = (s*31 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => (s = (s*1103515245 + 12345) >>> 0) / 4294967296;
+  const N = 25; let r = '';
+  const finder = (x,y) => `<rect x="${x}" y="${y}" width="7" height="7" fill="#0b0c18"/><rect x="${x+1}" y="${y+1}" width="5" height="5" fill="#fff"/><rect x="${x+2}" y="${y+2}" width="3" height="3" fill="#0b0c18"/>`;
+  for (let y=0;y<N;y++) for (let x=0;x<N;x++){
+    const inF = (x<8&&y<8)||(x>N-9&&y<8)||(x<8&&y>N-9);
+    if (!inF && rnd() > .52) r += `<rect x="${x}" y="${y}" width="1" height="1" fill="#0b0c18"/>`;
+  }
+  return `<svg viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${r}${finder(0,0)}${finder(N-7,0)}${finder(0,N-7)}</svg>`;
+}
+
+/* ============ starfield ============ */
+const cv = $('#stars'), cx2 = cv.getContext('2d');
+let stars = [], warp = 0, warpTarget = 0, mouse = {x:0,y:0};
+function initStars(){
+  const dpr = Math.min(2, devicePixelRatio||1);
+  cv.width = innerWidth*dpr; cv.height = innerHeight*dpr; cx2.setTransform(dpr,0,0,dpr,0,0);
+  stars = Array.from({length: Math.floor(innerWidth*innerHeight/3200)}, () => ({x:Math.random()*2-1, y:Math.random()*2-1, z:Math.random(), tw:Math.random()*6}));
+}
+function drawStars(){
+  const w = innerWidth, h = innerHeight, cxp = w/2 + mouse.x*12, cyp = h/2 + mouse.y*8;
+  warp += (warpTarget - warp) * .04;
+  cx2.fillStyle = warp > .05 ? `rgba(4,5,13,${.35})` : '#04050d';
+  cx2.fillRect(0,0,w,h);
+  const t = performance.now()/1000;
+  for (const s of stars){
+    s.z -= (reduced ? 0 : .0004 + warp*.02);
+    if (s.z <= .02){ s.z = 1; s.x = Math.random()*2-1; s.y = Math.random()*2-1; }
+    const k = .5 / s.z, x = cxp + s.x*w*k*.5, y = cyp + s.y*h*k*.5;
+    if (x<0||x>w||y<0||y>h) continue;
+    const a = Math.min(1,(1-s.z)*1.3) * (.65 + .35*Math.sin(t*1.5+s.tw)), r = Math.max(.3,(1-s.z)*1.6);
+    if (warp > .05){
+      const k2 = .5/(s.z + .02 + warp*.03), x2 = cxp + s.x*w*k2*.5, y2 = cyp + s.y*h*k2*.5;
+      cx2.strokeStyle = `rgba(200,210,255,${a})`; cx2.lineWidth = r; cx2.beginPath(); cx2.moveTo(x2,y2); cx2.lineTo(x,y); cx2.stroke();
+    } else { cx2.fillStyle = `rgba(220,226,255,${a})`; cx2.beginPath(); cx2.arc(x,y,r,0,7); cx2.fill(); }
+  }
+  requestAnimationFrame(drawStars);
+}
+addEventListener('mousemove', e => { mouse.x = e.clientX/innerWidth - .5; mouse.y = e.clientY/innerHeight - .5; });
+
+/* ============ top bar ============ */
+function renderWho(){
+  const el = $('#who');
+  el.innerHTML = `<span class="who-label">In the headset</span>` + S.profiles.map(p => {
+    const inn = p.id === S.inHeadset;
+    return `<button class="av tip ${inn?'in':''}" style="--c:${p.color}" data-act="switchProfile" data-id="${p.id}" data-tip="${inn?esc(p.name)+' is in the headset':'Switch to '+esc(p.name)}" aria-label="${esc(p.name)}${inn?' (in the headset)':''}" aria-pressed="${inn}">${esc(p.name[0].toUpperCase())}${inn?`<span class="badge">${ic('headset')}</span>`:(p.pin?`<span class="badge">${ic('lock')}</span>`:'')}</button>`;
+  }).join('') + `<button class="av-add tip" data-act="addProfile" data-tip="Add a person" aria-label="Add a person">${ic('plus')}</button>`;
+}
+function showLabel(){
+  if (S.show === 'theater') return S.np.title;
+  if (S.show === 'browser') return host(curWin().url) || 'Browser';
+  if (S.show === 'game') return S.lastGame || 'Star Hopper';
+  if (S.show === 'gallery') return (S.gallery[S.inHeadset]||[])[0]?.name || 'Gallery';
+  return 'Home';
+}
+function renderCapsule(){
+  const c = $('#capsule');
+  if (!S.connected){
+    c.className = 'capsule cta';
+    c.innerHTML = `${ic('headset')} Connect headset`;
+    c.setAttribute('aria-label','Connect headset');
+  } else {
+    c.className = 'capsule';
+    const p = prof(S.inHeadset);
+    c.innerHTML = `<span class="dot" aria-hidden="true"></span><span class="stat"><b>${esc(S.phones[0]?.name||'Headset')}</b></span><span class="sep"></span>
+      <span class="stat hide-s" title="Phone battery">${ic('battery')}<b data-live="battery">${S.battery}%</b></span>
+      <span class="stat hide-s" title="Frames per second"><b data-live="fps">${S.fps}</b> fps</span>
+      <span class="show">${ic(S.show==='theater'?'film':S.show==='browser'?'globe':S.show==='game'?'gamepad':S.show==='gallery'?'image':'home')}${SHOW_NAMES[S.show]}</span>`;
+    c.setAttribute('aria-label',`Headset connected, ${p?p.name:''} watching ${SHOW_NAMES[S.show]}. Open headset details`);
+  }
+  $('#queueChip').innerHTML = S.queue.length ? `<button class="qchip" data-act="showQueue">${ic('clock')} ${S.queue.length} waiting</button>` : '';
+}
+function renderHCard(){
+  const h = $('#hcard');
+  if (!S.connected){ h.classList.remove('open'); return; }
+  const p = prof(S.inHeadset);
+  h.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:nowrap">
+      <div><h3>${esc(S.phones[0]?.name||'Headset')}</h3><div class="sub">${p?`<b style="color:${p.color}">${esc(p.name)}</b> is watching`:''} · ${SHOW_NAMES[S.show]}: ${esc(showLabel())}</div></div>
+      <button class="btn ghost sm icon" data-act="closeCard" aria-label="Close">${ic('x')}</button></div>
+    ${sbs()}
+    <div class="stats">
+      <div><small>Battery</small><b data-live="battery">${S.battery}%</b></div>
+      <div><small>Smoothness</small><b><span data-live="fps">${S.fps}</span> fps</b></div>
+      <div><small>Wi-Fi</small><b data-live="net">${bars(S.net)}</b></div>
+      <div><small>Laptop load</small><b data-live="cpu">${S.cpu}%</b></div>
+    </div>
+    <div class="qa">
+      <button class="btn tile" data-act="hsHome">${ic('home')}Home</button>
+      <button class="btn tile" data-act="hsRecentre">${ic('recenter')}Recentre</button>
+      <button class="btn tile" data-act="hsStop" ${S.show==='home'?'disabled':''}>${ic('stop')}Stop</button>
+    </div>
+    <div class="adv-line"><span>Video: ${esc(S.encoder)} · GPU <span data-live="gpu">${S.gpu}%</span></span><button class="btn ghost sm" data-act="goArea" data-id="settings" style="height:22px">Advanced</button></div>`;
+}
+const bars = n => `<span class="bars" aria-label="${n} of 4">${[1,2,3,4].map(i=>`<i class="${i<=n?'on':''}" style="height:${i*3+2}px"></i>`).join('')}</span>`;
+
+/* ============ orbit ============ */
+function statusFor(id){
+  const pid = S.inHeadset, p = prof(pid);
+  switch(id){
+    case 'watch': return S.show==='theater' && S.connected ? `Now playing · ${S.np.title}` : `${(S.cw[pid]||[]).length} videos to continue`;
+    case 'browse': return `${host(curWin().url)} · ${S.windows.length} windows`;
+    case 'gallery': { const g = S.gallery[pid]||[], m = g.filter(f=>f.missing).length; return `${g.length} folders${m?` · ${m} missing`:''}${p?` for ${p.name}`:''}`; }
+    case 'games': return `${S.games.length} games ready`;
+    case 'family': return `${S.profiles.length} people · ${S.phones.length} phone${S.phones.length===1?'':'s'}`;
+    case 'settings': return S.settings.ytdlp !== S.settings.ytdlpNew ? 'Video helper update ready' : 'All good';
+  }
+}
+function badgeFor(id){
+  if (id==='gallery' && (S.gallery[S.inHeadset]||[]).some(f=>f.missing)) return '!';
+  if (id==='settings' && S.settings.ytdlp !== S.settings.ytdlpNew) return '1';
+  return '';
+}
+function renderPlanets(){
+  $('#planets').innerHTML = AREAS.map((a,i) => `<div class="planet-wrap" style="--i:${i}" data-i="${i}">
+    <button class="planet" data-act="land" data-id="${a.id}" data-i="${i}" style="--c1:${a.c[0]};--c2:${a.c[1]};--c3:${a.c[2]}" aria-label="${a.name}: ${esc(statusFor(a.id))}">
+      <span class="glow"></span>${a.ring?'<span class="ring back"></span>':''}<span class="ball"><span class="ico">${ic(a.icon)}</span></span>${a.ring?'<span class="ring front"></span>':''}${a.moon?'<span class="orbit-moon"></span>':''}
+      ${badgeFor(a.id)?`<span class="notif">${badgeFor(a.id)}</span>`:''}
+      <span class="label"><b>${a.name}</b><span>${esc(statusFor(a.id))}</span></span>
+    </button></div>`).join('');
+  layoutOrbit(); setFocus(S.focus, false);
+}
+let geo = {};
+function layoutOrbit(){
+  const sc = $('#scene'), w = sc.clientWidth, h = sc.clientHeight;
+  const cx = w/2, cy = h*0.38, rx = Math.min((w/2 - 115)/0.975, 600), ry = Math.min(h*0.39, 235);
+  const size = Math.max(62, Math.min(112, Math.min(w, h*1.45)*0.085));
+  geo = {cx, cy, rx, ry, size};
+  $$('.planet-wrap').forEach((el,i) => {
+    const t = Math.PI*(0.93 - i*(0.86/5)), x = cx + rx*Math.cos(t), y = cy + ry*Math.sin(t);
+    const depth = 0.8 + 0.2*Math.sin(t);
+    el.style.left = x+'px'; el.style.top = y+'px';
+    el.style.setProperty('--fx', (cx-x)+'px'); el.style.setProperty('--fy', (cy-y)+'px');
+    el.dataset.depth = depth;
+    const pl = el.firstElementChild; pl.style.setProperty('--size', size+'px');
+  });
+  const svg = $('#orbitLine');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+  svg.innerHTML = `<defs><linearGradient id="og" x1="0" x2="1"><stop offset="0" stop-color="#5fe3ff" stop-opacity=".05"/><stop offset=".5" stop-color="#9583ff" stop-opacity=".55"/><stop offset="1" stop-color="#5fe3ff" stop-opacity=".05"/></linearGradient></defs>
+    <path d="M${cx-rx} ${cy} A${rx} ${ry} 0 0 1 ${cx+rx} ${cy}" fill="none" stroke="rgba(150,160,255,.12)" stroke-dasharray="2 7"/>
+    <path d="M${cx-rx} ${cy} A${rx} ${ry} 0 0 0 ${cx+rx} ${cy}" fill="none" stroke="url(#og)" stroke-width="1.5"/>
+    <ellipse cx="${cx}" cy="${cy}" rx="${rx*0.33}" ry="${ry*0.3}" fill="url(#hubg)"/>
+    <radialGradient id="hubg"><stop offset="0" stop-color="#6f7cff" stop-opacity=".18"/><stop offset="1" stop-color="#6f7cff" stop-opacity="0"/></radialGradient>`;
+  const hub = $('#hub');
+  const hw = Math.max(220, Math.min(380, rx*0.66, ry*1.55));
+  hub.style.setProperty('--hw', hw+'px');
+  hub.style.left = cx+'px'; hub.style.top = (cy - ry*0.12)+'px';
+}
+function setFocus(i, doFocus=true){
+  S.focus = (i + AREAS.length) % AREAS.length;
+  $$('.planet-wrap').forEach((el,k) => {
+    const pl = el.firstElementChild, on = k === S.focus;
+    pl.classList.toggle('focus', on);
+    pl.style.setProperty('--d', on ? 1.38 : +el.dataset.depth * .92);
+    pl.tabIndex = on ? 0 : -1;
+  });
+  if (doFocus) $$('.planet')[S.focus]?.focus({preventScroll:true});
+}
+function renderHub(){
+  const hub = $('#hub'), p = prof(S.inHeadset);
+  if (!S.connected){
+    hub.className = 'hub off';
+    hub.innerHTML = `${sbs(false)}<div class="cap"><b>Headset not connected</b></div><div class="mini">Open MVR on the phone, or <button class="btn ghost sm" data-act="connect" style="height:22px;padding:0 6px;color:var(--accent-2)">connect it</button></div>`;
+    return;
+  }
+  hub.className = 'hub';
+  let cap = '', mini = '';
+  if (S.show === 'theater'){ cap = `<b style="color:${p.color}">${esc(p.name)}</b> is watching <b>${esc(S.np.title)}</b>`; mini = `<button class="btn ghost sm icon" data-act="npToggle" aria-label="${S.np.playing?'Pause':'Play'}" style="width:24px;height:24px">${ic(S.np.playing?'pause':'play')}</button><span data-live="nppos">${fmt(S.np.pos)}</span><span class="prog"><i data-live="npbar" style="width:${S.np.pos/S.np.dur*100}%"></i></span><span>${fmt(S.np.dur)}</span>`; }
+  else if (S.show === 'browser'){ cap = `<b style="color:${p.color}">${esc(p.name)}</b> is browsing <b>${esc(host(curWin().url))}</b>`; mini = `<button class="btn ghost sm" data-act="goArea" data-id="browse" style="height:24px">Open remote ${ic('chevR')}</button>`; }
+  else if (S.show === 'game'){ cap = `<b style="color:${p.color}">${esc(p.name)}</b> is playing <b>${esc(showLabel())}</b>`; mini = `<span>Controller: Xbox pad</span>`; }
+  else if (S.show === 'gallery'){ cap = `<b style="color:${p.color}">${esc(p.name)}</b> is reading <b>${esc(showLabel())}</b>`; mini = `<span>Page 3 of 48</span>`; }
+  else { cap = `<b style="color:${p.color}">${esc(p.name)}</b> is on the <b>Home</b> planets`; mini = `<span>Choosing something to do</span>`; }
+  hub.innerHTML = `<div data-act="openCard" role="button" tabindex="-1" aria-label="Headset details" style="width:100%">${sbs()}</div><div class="cap">${cap}</div><div class="mini">${mini}</div>`;
+}
+function renderFooter(){
+  const f = $('#footer');
+  const hints = `<span>${'<kbd>←</kbd><kbd>→</kbd>'} choose</span><span><kbd>Enter</kbd> land</span><span class="hide-s"><kbd>Esc</kbd> back to orbit</span>`;
+  f.innerHTML = !S.connected
+    ? `<span class="msg">${ic('clock')} ${S.queue.length ? `${S.queue.length} thing${S.queue.length>1?'s':''} waiting. They will open as soon as the headset connects.` : 'You can still set things up. Anything you start will wait for the headset.'}</span>${hints}`
+    : hints;
+}
+function renderOrbit(){ renderPlanets(); renderHub(); renderFooter(); }
+
+/* ============ panels ============ */
+function openArea(id, opts={}){
+  const a = area(id); if (!a) return;
+  const idx = AREAS.indexOf(a); S.focus = idx; S.area = id;
+  closeCard();
+  const panel = $('#panel'), pl = $$('.planet')[idx];
+  let px = '50%', py = '30%';
+  if (pl){ const r = pl.getBoundingClientRect(); px = (r.left + r.width/2) + 'px'; py = (r.top + r.height/2 - 64) + 'px';
+    $('#scene').style.transformOrigin = `${r.left + r.width/2}px ${r.top + r.height/2 - 64}px`; }
+  panel.style.setProperty('--px', px); panel.style.setProperty('--py', py);
+  panel.style.setProperty('--pc', a.c[1]);
+  renderArea();
+  panel.classList.toggle('instant', !!opts.instant);
+  requestAnimationFrame(() => { panel.classList.add('open'); $('#scene').classList.add('diving'); });
+  setTimeout(() => { $('.back', panel)?.focus({preventScroll:true}); panel.classList.remove('instant'); }, opts.instant ? 30 : 450);
+}
+function closeArea(){
+  if (!S.area) return;
+  const panel = $('#panel'); S.area = null;
+  panel.classList.remove('open'); $('#scene').classList.remove('diving');
+  renderOrbit();
+  setTimeout(() => setFocus(S.focus, true), 380);
+}
+function areaHead(a, right=''){
+  return `<div class="bigplanet" style="--c1:${a.c[0]};--c2:${a.c[1]};--c3:${a.c[2]}"></div>
+  <div class="ph"><button class="back" data-act="back" aria-label="Back to orbit">${ic('left')} Orbit <kbd>Esc</kbd></button>
+    <div><h1>${a.name}</h1><p>${a.tag}</p></div><div class="right">${right}</div></div>`;
+}
+function whoseSwitch(){
+  const pid = S.libFor || S.inHeadset;
+  return `<span class="faint" style="font-size:12.5px">Showing</span>` + S.profiles.map(p => `<button class="av tip ${p.id===pid?'in':''}" style="--c:${p.color};width:30px;height:30px;font-size:13px" data-act="libFor" data-id="${p.id}" data-tip="${esc(p.name)}'s library" aria-pressed="${p.id===pid}" aria-label="${esc(p.name)}'s library">${esc(p.name[0])}</button>`).join('');
+}
+function renderArea(){
+  if (!S.area) return;
+  const a = area(S.area), panel = $('#panel');
+  const keepScroll = $('.panel-in', panel)?.scrollTop || 0;
+  let body = '';
+  if (S.area === 'watch') body = viewWatch(a);
+  else if (S.area === 'browse') body = viewBrowse(a);
+  else if (S.area === 'gallery') body = viewGallery(a);
+  else if (S.area === 'games') body = viewGames(a);
+  else if (S.area === 'family') body = viewFamily(a);
+  else if (S.area === 'settings') body = viewSettings(a);
+  panel.innerHTML = `<div class="panel-in">${body}</div>`;
+  $('.panel-in', panel).scrollTop = keepScroll;
+  if (S.area === 'settings') renderLogs();
+}
+function offVeil(){ return S.connected ? '' : `<div class="veil"><div>${ic('headset')}<div style="margin-top:6px;font-weight:600;color:var(--text)">Headset not connected</div><div style="font-size:12.5px">Things you send will wait and open when it connects.</div></div></div>`; }
+
+function viewWatch(a){
+  const pid = S.libFor || S.inHeadset, list = S.cw[pid] || [], p = prof(pid);
+  const playing = S.show === 'theater' && S.connected;
+  const np = playing ? `<div class="card"><div class="np">
+      <div class="art">${frameSVG('theater')}</div>
+      <div><span class="eyebrow">Now in the Theater</span><h3>${esc(S.np.title)}</h3><div class="muted">${esc(S.np.src)} · 3D side by side</div>
+        <div style="margin-top:var(--s4)"><div class="pbar"><i data-live="npbar" style="width:${S.np.pos/S.np.dur*100}%"></i></div><div class="time"><span data-live="nppos">${fmt(S.np.pos)}</span><span>${fmt(S.np.dur)}</span></div></div>
+        <div class="ctrls"><button class="btn icon" data-act="npSeek" data-d="-10" aria-label="Back 10 seconds">${ic('rew')}</button>
+          <button class="btn pri" data-act="npToggle" style="min-width:110px">${ic(S.np.playing?'pause':'play')} ${S.np.playing?'Pause':'Play'}</button>
+          <button class="btn icon" data-act="npSeek" data-d="10" aria-label="Forward 10 seconds">${ic('ffw')}</button>
+          <button class="btn danger" data-act="hsStop">${ic('stop')} Stop</button></div></div></div></div>`
+    : `<div class="card"><div class="np"><div class="art" style="display:grid;place-items:center;background:radial-gradient(circle at 50% 40%,rgba(255,106,77,.25),#090a18)"><div style="text-align:center;color:var(--muted)">${ic('film')}<div style="margin-top:6px">The Theater is empty</div></div></div>
+      <div><span class="eyebrow">Theater</span><h3>Play something in 3D</h3><div class="muted">Pick from Continue Watching below, or paste a link.</div></div></div></div>`;
+  return areaHead(a, whoseSwitch()) + `<div class="wrap stack">${np}
+    <div class="card"><div class="card-h"><div><h2>Play a video in VR</h2><p class="hint" style="margin:0">Paste a YouTube or YouTube VR link, or choose a 3D video file on this laptop.</p></div></div>
+      <form class="addr" data-form="playUrl"><span style="padding:0 6px;color:var(--faint)">${ic('link')}</span><input class="input" name="u" placeholder="https://www.youtube.com/watch?v=..." aria-label="Video link"><button class="btn pri sm" type="submit">${ic('send')} Play in VR</button><button class="btn sm" type="button" data-act="pickVideo">${ic('folder')} File...</button></form></div>
+    <div class="card"><div class="card-h"><div><h2>Continue watching</h2><p class="hint" style="margin:0">${p?esc(p.name)+"'s":''} videos, right where they stopped.</p></div></div>
+      ${list.length ? `<div class="cw">${list.map((v,i) => `<div class="cw-card"><button class="cover" style="${thumbBg(v.hue)};width:100%" data-act="resume" data-i="${i}" aria-label="Resume ${esc(v.title)} in VR"><span class="playb">${ic('play')}</span></button>
+        <button class="btn sm icon rm" data-act="cwRemove" data-i="${i}" aria-label="Remove ${esc(v.title)}" style="background:rgba(0,0,0,.5)">${ic('x')}</button>
+        <div class="meta"><div class="t" style="font-weight:600">${esc(v.title)}</div><div class="s faint" style="font-size:12px;margin-bottom:8px">${esc(v.src)} · ${fmt(v.dur-v.pos)} left</div><div class="pbar"><i style="width:${v.pos/v.dur*100}%"></i></div></div></div>`).join('')}</div>`
+      : `<div class="faint" style="padding:var(--s5);text-align:center">Nothing part-way through yet. Videos stopped halfway show up here.</div>`}</div></div>`;
+}
+
+function viewBrowse(a){
+  const w = curWin(), h = S.hist[w.id] || {list:[w.url], i:0};
+  const keys = [['Esc','Esc'],['Tab','Tab'],['←','Left'],['↑','Up'],['↓','Down'],['→','Right'],['Page up','PageUp'],['Page down','PageDown']];
+  return areaHead(a, `<span class="chip vio">${ic('keyboard')} Your keyboard and mouse drive the headset browser</span>`) + `<div class="wrap cols">
+    <div class="card" style="padding:var(--s4)">
+      <form class="addr" data-form="go">
+        <button class="btn ghost sm icon" type="button" data-act="nav" data-d="back" aria-label="Back" ${h.i<=0?'disabled':''}>${ic('chevL')}</button>
+        <button class="btn ghost sm icon" type="button" data-act="nav" data-d="fwd" aria-label="Forward" ${h.i>=h.list.length-1?'disabled':''}>${ic('chevR')}</button>
+        <button class="btn ghost sm icon" type="button" data-act="nav" data-d="reload" aria-label="Reload">${ic('refresh')}</button>
+        <button class="btn ghost sm icon" type="button" data-act="nav" data-d="home" aria-label="Home page">${ic('home')}</button>
+        <input class="input" name="u" value="${esc(w.url)}" aria-label="Address" spellcheck="false">
+        <button class="btn pri sm" type="submit">Go</button></form>
+      <div class="screen" data-screen>${frameSVG('browser')}<span class="tag chip" style="background:rgba(0,0,0,.7)">${S.show!=='browser'&&S.connected?ic('film')+' Headset is in '+SHOW_NAMES[S.show]+'. Go brings the browser back':w.priv?ic('private')+' Private':ic('window')+' '+esc(w.title)}</span>${offVeil()}</div>
+      <form class="addr" data-form="type" style="margin-bottom:var(--s3)"><span style="padding:0 6px;color:var(--faint)">${ic('keyboard')}</span><input class="input" name="t" placeholder="Type into the box selected in the headset" aria-label="Text to type into the headset"><button class="btn sm" type="submit">${ic('send')} Send text</button></form>
+      <div class="keys">${keys.map(k=>`<button class="btn sm" data-act="key" data-k="${k[1]}">${k[0]}</button>`).join('')}
+        <button class="btn sm" data-act="key" data-k="PlayPause">${ic('play')} Play/Pause</button><button class="btn sm" data-act="key" data-k="Fullscreen">${ic('full')} Full screen</button><button class="btn sm" data-act="key" data-k="Mute" aria-pressed="${S.muted}">${ic('mute')} ${S.muted?'Unmute':'Mute'}</button></div>
+    </div>
+    <div class="stack">
+      <div class="card" style="background:linear-gradient(135deg,rgba(255,106,77,.16),rgba(149,131,255,.1));">
+        <h2>Watching a video?</h2><p class="hint">Send the video on this page to the Theater for proper 3D.</p>
+        <button class="btn pri" data-act="playThis" style="width:100%">${ic('film')} Play this video in VR</button></div>
+      <div class="card"><div class="card-h"><div><h2>Windows</h2><p class="hint" style="margin:0">${S.windows.length} open in the headset</p></div></div>
+        <div class="list">${S.windows.map(x => `<div class="item ${x.id===S.activeWin?'active':''}"><span style="color:${x.priv?'#c6b8ff':'var(--muted)'}">${ic(x.priv?'private':'window')}</span><div class="grow"><div class="t">${esc(x.title)}</div><div class="s">${x.priv?'Private, nothing saved':esc(host(x.url))}</div></div>
+          ${x.id===S.activeWin?'<span class="chip vio">Showing</span>':`<button class="btn sm" data-act="winSwitch" data-id="${x.id}">Show</button>`}<button class="btn ghost sm icon" data-act="winClose" data-id="${x.id}" aria-label="Close ${esc(x.title)}">${ic('x')}</button></div>`).join('')}</div>
+        <div class="row" style="margin-top:var(--s3)"><button class="btn sm" data-act="winNew">${ic('plus')} New window</button><button class="btn sm" data-act="winNew" data-priv="1">${ic('private')} New private window (Tor)</button></div></div>
+      <div class="card"><h2>Quick sites</h2><p class="hint">Open in the headset with one click.</p><div class="row">${['https://www.youtube.com/','https://en.wikipedia.org/wiki/Moon','https://www.nasa.gov/','https://www.khanacademy.org/'].map(u=>`<button class="btn sm" data-act="goUrl" data-u="${u}">${esc(host(u))}</button>`).join('')}</div></div>
+    </div></div>`;
+}
+
+function viewGallery(a){
+  const pid = S.libFor || S.inHeadset, list = S.gallery[pid] || [], p = prof(pid);
+  return areaHead(a, whoseSwitch()) + `<div class="wrap"><div class="card"><div class="card-h"><div><h2>${p?esc(p.name)+"'s":''} folders</h2><p class="hint" style="margin:0">These appear as shelves in the headset Gallery, in this order.</p></div></div>
+    <div class="folders">${list.map((f,i) => `<div class="folder ${f.missing?'missing':''}">
+      <div class="mosaic">${f.h.map(h=>`<i style="${thumbBg(h)}"></i>`).join('')}</div>
+      <div class="meta"><div class="row" style="justify-content:space-between;flex-wrap:nowrap"><div style="min-width:0"><div class="t" style="font-weight:600">${esc(f.name)}</div><div class="s faint" style="font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(f.path)}">${esc(f.path)}</div></div>${f.missing?`<span class="chip warn">${ic('warn')} Missing</span>`:`<span class="chip">${f.count}</span>`}</div>
+        ${f.missing?`<div class="faint" style="font-size:12px;margin-top:6px">Can't find this folder. Plug the USB drive back in, or remove it.</div>`:''}
+        <div class="acts"><button class="btn sm" data-act="galOpen" data-i="${i}" ${f.missing?'disabled':''}>${ic('send')} Open in headset</button><span class="spacer"></span>
+          <button class="btn ghost sm icon" data-act="galMove" data-i="${i}" data-d="-1" aria-label="Move up" ${i===0?'disabled':''}>${ic('chevL')}</button>
+          <button class="btn ghost sm icon" data-act="galMove" data-i="${i}" data-d="1" aria-label="Move down" ${i===list.length-1?'disabled':''}>${ic('chevR')}</button>
+          <button class="btn ghost sm icon" data-act="galRemove" data-i="${i}" aria-label="Remove ${esc(f.name)}">${ic('trash')}</button></div></div></div>`).join('')}
+      <button class="add-tile" data-act="galAdd"><div><div class="plus">${ic('plus')}</div><b>Add a folder</b><div class="faint" style="font-size:12.5px">Pick photos or comics on this laptop</div></div></button></div></div></div>`;
+}
+
+function viewGames(a){
+  return areaHead(a, `<button class="btn pri" data-act="gameAdd">${ic('plus')} Add a game</button>`) + `<div class="wrap">
+    <div class="games">${S.games.map((g,i) => `<div class="game"><div class="cover">${coverSVG(g)}<span class="kind chip" style="background:rgba(0,0,0,.55)">${g.kind==='exe'?'Laptop game':'Web game'}</span>
+        <button class="btn pri play" data-act="gamePlay" data-i="${i}">${ic('play')} Play in headset</button></div>
+      <div class="meta"><div style="min-width:0;flex:1"><div class="t" style="font-weight:600">${esc(g.name)}</div><div class="faint" style="font-size:12px">${g.kind==='exe'?'Uses the Xbox controller':'Runs in the browser'}</div></div><button class="btn ghost sm icon" data-act="gameEdit" data-i="${i}" aria-label="Edit ${esc(g.name)}">${ic('edit')}</button></div></div>`).join('')}
+      <button class="add-tile" data-act="gameAdd" style="min-height:280px"><div><div class="plus">${ic('plus')}</div><b>Add a game</b><div class="faint" style="font-size:12.5px">A game on this laptop (.exe)<br>or a web game folder</div></div></button></div></div>`;
+}
+
+function viewFamily(a){
+  const rp = prof(S.rulesFor || S.profiles.find(p=>!p.admin)?.id || S.profiles[0].id) || S.profiles[0];
+  return areaHead(a) + `<div class="wrap stack">
+    <div class="card"><div class="card-h"><div><h2>Who uses the headset</h2><p class="hint" style="margin:0">Each person gets their own lists, gallery and settings. Pick who is in the headset from the top bar.</p></div><div class="right"><button class="btn" data-act="addProfile">${ic('plus')} Add a person</button></div></div>
+      <div class="people">${S.profiles.map(p => `<div class="person ${p.id===S.inHeadset?'in':''}"><div class="av lg" style="--c:${p.color}">${esc(p.name[0].toUpperCase())}</div><div class="nm">${esc(p.name)}</div>
+        <div class="tags">${p.id===S.inHeadset?`<span class="chip" style="color:var(--accent-2);border-color:rgba(95,227,255,.35)">${ic('headset')} In headset</span>`:''}${p.admin?`<span class="chip vio">${ic('crown')} Grown-up</span>`:''}${p.pin?`<span class="chip">${ic('lock')} PIN</span>`:''}</div>
+        <div class="acts">${p.id!==S.inHeadset?`<button class="btn sm" data-act="switchProfile" data-id="${p.id}">Put in headset</button>`:''}<button class="btn ghost sm icon" data-act="editProfile" data-id="${p.id}" aria-label="Edit ${esc(p.name)}">${ic('edit')}</button></div></div>`).join('')}</div></div>
+    <div class="cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+      <div class="card"><div class="card-h"><div><h2>Phones</h2><p class="hint" style="margin:0">Phones allowed to be the headset. One at a time.</p></div><div class="right"><button class="btn sm" data-act="pair">${ic('qr')} Pair a phone</button></div></div>
+        <div class="list">${S.phones.map(ph => `<div class="item"><span style="color:var(--muted)">${ic('phone')}</span><div class="grow"><div class="t">${esc(ph.name)}</div><div class="s"><span class="${ph.online&&S.connected?'dotlive':'dotoff'}" style="display:inline-block;vertical-align:1px;margin-right:6px"></span>${ph.online&&S.connected?'Connected now':'Last seen '+esc(ph.seen==='Connected now'?'a minute ago':ph.seen)} · paired ${esc(ph.added)}</div></div>
+          <button class="btn ghost sm" data-act="phoneRename" data-id="${ph.id}">Rename</button><button class="btn ghost sm" data-act="phoneRevoke" data-id="${ph.id}" style="color:#ffb3bf">Remove</button></div>`).join('')}
+          ${S.legacyKey?`<div class="item" style="border-style:dashed"><span style="color:var(--warn)">${ic('shield')}</span><div class="grow"><div class="t">Old shared key</div><div class="s">From before phone pairing. Any phone that knows it can still connect.</div></div><button class="btn danger sm" data-act="legacyRevoke">Turn off</button></div>`:''}
+          ${!S.phones.length && !S.legacyKey?`<div class="faint" style="padding:var(--s4);text-align:center">No phones yet. Pair one to use it as the headset.</div>`:''}</div></div>
+      <div class="card soon"><span class="ribbon chip warn">${ic('star')} Coming soon</span><h2>House rules</h2><p class="hint">Limits for each person, checked by the headset.</p>
+        <div class="row" style="margin-bottom:var(--s3)">${S.profiles.filter(p=>!p.admin).map(p=>`<button class="btn sm" data-act="rulesFor" data-id="${p.id}" aria-pressed="${p.id===rp.id}" style="${p.id===rp.id?'border-color:'+p.color:''}"><span class="av" style="--c:${p.color};width:18px;height:18px;font-size:10px">${esc(p.name[0])}</span>${esc(p.name)}</button>`).join('')}</div>
+        <div class="dis" aria-disabled="true"><div class="set"><span>${ic('globe')}</span><div class="grow"><div class="t">Allowed sites</div><div class="s">youtube.com, wikipedia.org, nasa.gov</div></div><span class="chip">Only these</span></div>
+          <div class="set"><span>${ic('clock')}</span><div class="grow"><div class="t">Daily time</div><div class="s">1 h 30 min, then a gentle goodbye in the headset</div></div><input type="range" value="45" style="--v:45%;width:110px" tabindex="-1" aria-label="Daily time"></div>
+          <div class="set"><span>${ic('private')}</span><div class="grow"><div class="t">Private windows</div><div class="s">Allow Tor / private browsing</div></div><span class="sw" aria-checked="false"></span></div></div></div>
+    </div></div>`;
+}
+
+function viewSettings(a){
+  const st = S.settings, upd = st.ytdlp !== st.ytdlpNew;
+  const tog = (k,t,s) => `<div class="set"><div class="grow"><div class="t">${t}</div><div class="s">${s}</div></div><button class="sw" role="switch" aria-checked="${st[k]}" data-act="toggle" data-k="${k}" aria-label="${t}"></button></div>`;
+  return areaHead(a) + `<div class="wrap cols" style="grid-template-columns:minmax(0,1fr) minmax(0,1fr)">
+    <div class="stack"><div class="card"><h2>Browser</h2><p class="hint">How the web looks in the headset.</p>
+      <form class="field" data-form="homeUrl"><label for="homeU">Home page</label><div class="row" style="flex-wrap:nowrap"><input id="homeU" class="input" name="u" value="${esc(st.home)}" spellcheck="false"><button class="btn" type="submit">Save</button></div></form>
+      <div class="set"><div class="grow"><div class="t">Page size</div><div class="s">Bigger text is easier to read in the headset. Changes right away.</div></div><input type="range" min="1" max="2" step="0.1" value="${st.zoom}" data-input="zoom" style="--v:${(st.zoom-1)*100}%;width:140px" aria-label="Page size"><b style="width:38px;text-align:right" data-live="zoom">${st.zoom.toFixed(1)}x</b></div>
+      ${tog('sound','Play browser sound on the laptop','Takes effect next time MVR starts')}</div>
+      <div class="card"><h2>This laptop</h2><p class="hint">How MVR starts.</p>
+      ${tog('openAtStart','Open this window when MVR starts','You can always reopen it from the tray')}
+      ${tog('tray','Show MVR in the system tray','The small icon by the clock')}
+      <div class="set"><div class="grow"><div class="t">Stop MVR</div><div class="s">Closes the headset connection and the hidden browser</div></div><button class="btn danger" data-act="stopMvr">${ic('power')} Stop</button></div></div></div>
+    <div class="stack"><div class="card"><div class="card-h"><div><h2>Video helper</h2><p class="hint" style="margin:0">Lets the Theater play YouTube videos (yt-dlp).</p></div></div>
+      <div class="item"><span style="color:${upd?'var(--warn)':'var(--ok)'}">${ic(upd?'download':'check')}</span><div class="grow"><div class="t">${upd?'Update ready':'Up to date'}</div><div class="s">Version ${esc(st.ytdlp)}${upd?` · new: ${esc(st.ytdlpNew)}`:''}</div></div>${upd?`<button class="btn pri sm" data-act="ytUpdate">Update</button>`:''}</div></div>
+      <div class="card"><h2>Advanced</h2><p class="hint">For troubleshooting. You will rarely need this.</p>
+        <div class="health"><div><small>Video encoder</small><b>${esc(S.encoder)}</b></div><div><small>Laptop CPU</small><b data-live="cpu">${S.cpu}%</b></div><div><small>Graphics</small><b data-live="gpu">${S.gpu}%</b></div><div><small>Address</small><b>${S.ip}</b></div></div>
+        <div class="field"><label for="braveP">Brave location</label><div class="row" style="flex-wrap:nowrap"><input id="braveP" class="input mono" value="${esc(st.brave)}" spellcheck="false" data-input="brave"><button class="btn" data-act="pickBrave">Browse...</button></div></div>
+        <details class="adv" ${S.logsOpen?'open':''} data-logs><summary>${ic('chevR')} Activity log</summary>
+          <div class="row" style="margin-bottom:8px;flex-wrap:nowrap"><input class="input" placeholder="Filter, e.g. stream or warn" value="${esc(S.logFilter)}" data-input="logFilter" style="height:34px" aria-label="Filter log"><button class="btn sm" data-act="logFollow" aria-pressed="${S.logFollow}">${S.logFollow?'Following':'Paused'}</button><button class="btn sm" data-act="logCopy">${ic('copy')} Copy</button></div>
+          <div class="logs" id="logs" role="log"></div></details></div></div></div>`;
+}
+
+/* ============ logs ============ */
+const LOGS = [['INFO','stream','Sent frame batch, 60 fps, 4.1 Mbit/s'],['INFO','browser','Page loaded in 0.84 s'],['DEBUG','input','Controller: Xbox pad, 0 dropped events'],['INFO','phone','Galaxy A08 ping 18 ms'],['WARN','stream','Wi-Fi dipped, lowered quality for 2 s'],['INFO','theater','Buffer healthy, 12 s ahead'],['DEBUG','encoder','Quick Sync queue depth 2'],['INFO','host','Settings saved']];
+function addLog(lv, src, msg){
+  const d = new Date(), t = d.toTimeString().slice(0,8);
+  S.logs.push({t, lv, src, msg}); if (S.logs.length > 300) S.logs.shift();
+  const el = $('#logs'); if (!el) return;
+  if (matchLog(S.logs[S.logs.length-1])){ el.insertAdjacentHTML('beforeend', logLine(S.logs[S.logs.length-1])); if (S.logFollow) el.scrollTop = el.scrollHeight; }
+}
+const matchLog = l => !S.logFilter || `${l.lv} ${l.src} ${l.msg}`.toLowerCase().includes(S.logFilter.toLowerCase());
+const logLine = l => `<div><span class="d">${l.t}</span>  <span class="${l.lv==='WARN'?'w':l.lv==='DEBUG'?'d':'k'}">${l.lv.padEnd(5)}</span>  <span class="d">${esc(l.src.padEnd(8))}</span> ${esc(l.msg)}</div>`;
+function renderLogs(){ const el = $('#logs'); if (!el) return; el.innerHTML = S.logs.filter(matchLog).map(logLine).join(''); el.scrollTop = el.scrollHeight; }
+
+/* ============ beam + toast ============ */
+function toast(title, sub='', icon='send', kind=''){
+  const t = document.createElement('div'); t.className = 'toast ' + kind;
+  t.innerHTML = `<span class="ti">${ic(icon)}</span><div><b>${esc(title)}</b>${sub?`<small>${esc(sub)}</small>`:''}</div>`;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 2800);
+  while ($('#toasts').children.length > 3) $('#toasts').firstElementChild.remove();
+}
+function center(el){ const r = el.getBoundingClientRect(); return {x:r.left + r.width/2, y:r.top + r.height/2}; }
+function beam(fromEl, cb){
+  const to = $('#capsule');
+  if (!fromEl || reduced){ cb && cb(); return; }
+  const a = center(fromEl), b = center(to);
+  const cxp = (a.x + b.x)/2, cyp = Math.min(a.y, b.y) - 140;
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns,'svg'); svg.setAttribute('class','beam');
+  svg.innerHTML = `<defs><linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"><stop offset="0" stop-color="#9583ff" stop-opacity="0"/><stop offset="1" stop-color="#5fe3ff"/></linearGradient></defs><path d="M${a.x} ${a.y} Q${cxp} ${cyp} ${b.x} ${b.y}" fill="none" stroke="url(#bg)" stroke-width="2.5" stroke-linecap="round"/>`;
+  document.body.appendChild(svg);
+  const path = svg.querySelector('path'), L = path.getTotalLength();
+  path.style.strokeDasharray = L; path.style.strokeDashoffset = L;
+  const dot = document.createElement('div'); dot.className = 'beam-dot'; document.body.appendChild(dot);
+  const t0 = performance.now(), D = 620;
+  let done = false;
+  const finish = () => { if (done) return; done = true; dot.remove(); svg.remove(); to.classList.add('hit'); setTimeout(() => to.classList.remove('hit'), 600); cb && cb(); };
+  setTimeout(finish, D + 250); // rAF pauses in hidden windows; never lose a launch
+  (function step(now){
+    if (done) return;
+    const k = Math.min(1, (now - t0)/D), e = k<.5 ? 2*k*k : 1 - Math.pow(-2*k+2,2)/2;
+    const p = path.getPointAtLength(L*e); dot.style.left = p.x+'px'; dot.style.top = p.y+'px';
+    path.style.strokeDashoffset = L*(1-e);
+    if (k < 1) requestAnimationFrame(step);
+    else {
+      done = true;
+      dot.animate([{transform:'scale(1)',opacity:1},{transform:'scale(4)',opacity:0}],{duration:350}).onfinish = () => dot.remove();
+      svg.animate([{opacity:1},{opacity:0}],{duration:400}).onfinish = () => svg.remove();
+      to.classList.add('hit'); setTimeout(() => to.classList.remove('hit'), 600);
+      cb && cb();
+    }
+  })(t0);
+}
+function launch(label, srcEl, apply, kind='Opening'){
+  if (!S.connected){
+    beam(srcEl, () => { S.queue.push({label, apply}); renderCapsule(); renderFooter(); toast('Waiting for the headset', `"${label}" will open when it connects.`, 'clock', 'warn'); });
+    return;
+  }
+  beam(srcEl, () => { apply(); refreshAll(); toast('Sent to headset', `${kind} ${label}`); addLog('INFO','host',`Sent to headset: ${label}`); });
+}
+
+/* ============ modal ============ */
+let modalClose = null;
+function modal(html, opts={}){
+  closeModal(true);
+  const bg = document.createElement('div'); bg.className = 'modal-bg';
+  bg.innerHTML = `<div class="modal ${opts.wide?'wide':''}" role="dialog" aria-modal="true">${html}</div>`;
+  document.body.appendChild(bg);
+  requestAnimationFrame(() => bg.classList.add('open'));
+  bg.addEventListener('mousedown', e => { if (e.target === bg) closeModal(); });
+  const prev = document.activeElement;
+  modalClose = () => { bg.classList.remove('open'); setTimeout(() => bg.remove(), 200); opts.onClose && opts.onClose(); prev && prev.focus && prev.focus({preventScroll:true}); };
+  setTimeout(() => { (bg.querySelector('[autofocus]') || bg.querySelector('input,button.pri,button'))?.focus(); }, 60);
+  wirePins(bg);
+  opts.onMount && opts.onMount(bg);
+  return bg;
+}
+function closeModal(silent){ if (modalClose){ const f = modalClose; modalClose = null; f(); } }
+function wirePins(root){
+  $$('.pin', root).forEach(pin => {
+    const ins = $$('input', pin);
+    ins.forEach((inp,i) => {
+      inp.addEventListener('input', () => { inp.value = inp.value.replace(/\D/g,'').slice(-1); if (inp.value && ins[i+1]) ins[i+1].focus(); if (i === ins.length-1 && inp.value) pin.dispatchEvent(new CustomEvent('done')); });
+      inp.addEventListener('keydown', e => { if (e.key === 'Backspace' && !inp.value && ins[i-1]) ins[i-1].focus(); });
+    });
+  });
+}
+const pinVal = el => $$('input', el).map(i=>i.value).join('');
+const pinHTML = (name='pin') => `<div class="pin" data-pin="${name}">${[0,1,2,3].map(i=>`<input inputmode="numeric" maxlength="1" aria-label="PIN digit ${i+1}" autocomplete="off">`).join('')}</div>`;
+
+function profileFormHTML(p, first=false){
+  const col = p?.color || (first ? COLORS[0] : COLORS[S.profiles.length % COLORS.length]);
+  return `<div class="field"><label for="pfName">Name</label><input id="pfName" class="input" value="${esc(p?.name||'')}" placeholder="${first?'Your name':'e.g. Mia'}" maxlength="16" autofocus autocomplete="off"></div>
+    <div class="field"><span class="lbl">Colour</span><div class="swatches" role="radiogroup" aria-label="Colour">${COLORS.map(c=>`<label><input type="radio" name="pfCol" value="${c}" ${c===col?'checked':''} aria-label="${c}"><span style="--c:${c}"></span></label>`).join('')}</div></div>
+    <div class="field"><div class="row" style="justify-content:space-between"><span class="lbl">PIN (optional)</span><span class="faint" style="font-size:12px">${p?.pin?'Leave empty to keep the current PIN':'4 digits, asked when switching to this person'}</span></div>${pinHTML()}</div>
+    ${first?`<div class="item" style="margin-top:4px"><span style="color:#d6cfff">${ic('crown')}</span><div class="grow"><div class="t">You'll be the grown-up</div><div class="s">Grown-ups can change settings, add people and pair phones.</div></div></div>`
+    :`<div class="set" style="border:0;padding:4px 0"><div class="grow"><div class="t">Grown-up</div><div class="s">Can change settings, people and phones</div></div><button class="sw" role="switch" aria-checked="${!!p?.admin}" data-act="swLocal" id="pfAdmin" aria-label="Grown-up"></button></div>`}`;
+}
+function readProfileForm(root){
+  const name = $('#pfName', root).value.trim();
+  const color = ($('input[name=pfCol]:checked', root)||{}).value || COLORS[0];
+  const pin = pinVal($('[data-pin]', root));
+  const admin = $('#pfAdmin', root) ? $('#pfAdmin', root).getAttribute('aria-checked') === 'true' : true;
+  return {name, color, pin, admin};
+}
+function livePreview(root){
+  const av = $('[data-preview]', root); if (!av) return;
+  const upd = () => { const f = readProfileForm(root); av.style.setProperty('--c', f.color); av.textContent = (f.name[0]||'?').toUpperCase(); };
+  root.addEventListener('input', upd); root.addEventListener('change', upd); upd();
+}
+
+/* ============ pairing ============ */
+let pairTimer = null;
+function pairHTML(inSetup){
+  S.pairEnds = Date.now() + 5*60*1000;
+  S.pairCode = String(Math.floor(100000 + Math.random()*899999));
+  const c = S.pairCode;
+  return `<div class="pair"><div class="qr-planet" id="qrPlanet"><span class="ring"></span><div class="qr">${qrSVG(c)}</div></div>
+    <div style="text-align:left"><ol class="steps-l">
+      <li><span class="n">1</span><span><b>Join the same Wi-Fi</b> as this laptop on the phone.</span></li>
+      <li><span class="n">2</span><span><b>Scan the code</b> with the phone camera.</span></li>
+      <li><span class="n">3</span><span>No camera? Open <span class="url">https://${S.ip}:8443</span> and type:</span></li></ol>
+      <div class="code" style="margin:12px 0 8px 34px" aria-label="Code ${c.split('').join(' ')}">${c.slice(0,3).split('').map(d=>`<span>${d}</span>`).join('')}<span class="gap"></span>${c.slice(3).split('').map(d=>`<span>${d}</span>`).join('')}</div>
+      <div class="faint" style="margin-left:34px;font-size:12.5px;display:flex;align-items:center;gap:8px" id="pairStatus">${ic('clock')} Code works for <b id="pairLeft" style="color:var(--muted)">5:00</b> <button class="btn ghost sm" data-act="newCode" style="height:24px">New code</button></div>
+      <div style="margin:var(--s4) 0 0 34px"><button class="demo-btn" data-act="phoneJoined" data-setup="${inSetup?1:''}">Demo: phone scans the code</button></div></div></div>`;
+}
+function startPairTimer(){
+  clearInterval(pairTimer);
+  pairTimer = setInterval(() => { const el = $('#pairLeft'); if (!el){ clearInterval(pairTimer); return; } el.textContent = fmt((S.pairEnds - Date.now())/1000); }, 500);
+}
+
+/* ============ setup (first run) ============ */
+let setupStep = 0;
+function openSetup(step='welcome'){
+  S.setupDone = false; closeArea(); closeCard(); closeModal();
+  const el = $('#setup'); el.classList.add('open');
+  $('#stage').style.opacity = 0; $('#top').style.opacity = 0;
+  goStep(step);
+}
+function goStep(step){
+  const el = $('#setup'), order = ['welcome','profile','pair','ready'];
+  setupStep = order.indexOf(step);
+  const dots = `<div class="dots" aria-hidden="true">${order.map((s,i)=>`<i class="${i<=setupStep?'on':''}"></i>`).join('')}</div>`;
+  const skip = `<button class="btn ghost sm skip" data-act="setupSkip">Skip setup</button>`;
+  let h = '';
+  if (step === 'welcome'){
+    warpTarget = 1; setTimeout(() => warpTarget = 0, 1800);
+    const title = 'Welcome to ';
+    h = `<div class="sstep"><h1 class="welcome-title">${title.split('').map((ch,i)=>`<span style="animation-delay:${.5+i*.045}s">${ch===' '?'&nbsp;':ch}</span>`).join('')}<span class="grad" style="animation-delay:${.5+title.length*.045+.1}s">MVR</span></h1>
+      <p class="lead" style="animation:stepIn .8s 1.4s var(--ease) both">Your phone is about to become a VR headset. This takes about two minutes.</p>
+      <div class="boot" id="boot" style="animation:stepIn .8s 1.7s var(--ease) both">
+        <div data-b="0"><span class="st spin"></span>Starting the browser</div>
+        <div data-b="1"><span class="st spin"></span>Getting video ready (Intel Quick Sync)</div>
+        <div data-b="2"><span class="st spin"></span>Making a safe connection for the phone</div></div>
+      <div><button class="btn pri lg" data-act="setupNext" data-to="profile" id="beginBtn" disabled>Let's begin ${ic('right')}</button></div></div>`;
+    el.innerHTML = dots + skip + h;
+    [2300, 3000, 3600].forEach((ms,i) => setTimeout(() => { const d = $(`[data-b="${i}"]`); if (!d) return; d.classList.add('done'); d.firstElementChild.className = 'st ok'; d.firstElementChild.innerHTML = ic('check'); if (i===2){ const b = $('#beginBtn'); if (b){ b.disabled = false; b.focus(); } } }, ms));
+    return;
+  }
+  if (step === 'profile'){
+    h = `<div class="sstep"><h2>Who's setting up?</h2><p class="lead">You'll be the first person on this headset. Add the kids next, or later.</p>
+      <div class="setup-card" id="pfRoot"><div style="text-align:center"><div class="av lg" data-preview style="--c:${COLORS[0]};width:140px;height:140px;font-size:58px">?</div><div class="faint" style="margin-top:12px;font-size:12.5px">This is how you'll<br>appear in the headset</div></div>
+        <div>${profileFormHTML(null, true)}</div></div>
+      <div class="setup-actions"><button class="btn ghost lg" data-act="setupNext" data-to="welcome">Back</button><button class="btn pri lg" data-act="setupProfile">Continue ${ic('right')}</button></div></div>`;
+    el.innerHTML = dots + skip + h; wirePins(el); livePreview($('#pfRoot'));
+    setTimeout(() => $('#pfName')?.focus(), 400);
+    return;
+  }
+  if (step === 'pair'){
+    h = `<div class="sstep"><h2>Connect your headset phone</h2><p class="lead">Pair the phone that goes in the headset. You only do this once.</p>
+      <div class="setup-card" style="display:block">${pairHTML(true)}</div>
+      <div class="setup-actions"><button class="btn ghost lg" data-act="setupNext" data-to="profile">Back</button><button class="btn lg" data-act="setupNext" data-to="ready">Do this later</button></div></div>`;
+    el.innerHTML = dots + skip + h; startPairTimer();
+    return;
+  }
+  if (step === 'ready'){
+    const p = prof(S.inHeadset) || S.profiles[0];
+    h = `<div class="sstep"><svg class="headset-ill" viewBox="0 0 420 220" aria-hidden="true">
+        <defs><linearGradient id="hs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2f5a"/><stop offset="1" stop-color="#151834"/></linearGradient><linearGradient id="scr" x1="0" x2="1"><stop offset="0" stop-color="#9583ff"/><stop offset="1" stop-color="#5fe3ff"/></linearGradient></defs>
+        <g class="ph-slide"><rect x="110" y="50" width="200" height="96" rx="12" fill="#0b0c18" stroke="#3a3f70" stroke-width="2"/><rect x="118" y="57" width="88" height="82" rx="30" fill="url(#scr)" opacity=".85"/><rect x="214" y="57" width="88" height="82" rx="30" fill="url(#scr)" opacity=".85"/></g>
+        <path d="M60 100 Q60 70 95 70 H325 Q360 70 360 100 V160 Q360 190 325 190 H255 L232 165 H188 L165 190 H95 Q60 190 60 160 Z" fill="url(#hs)" stroke="#4a5090" stroke-width="2"/>
+        <circle cx="150" cy="130" r="26" fill="#05060f" stroke="#5fe3ff" stroke-opacity=".5" stroke-width="2"/><circle cx="270" cy="130" r="26" fill="#05060f" stroke="#9583ff" stroke-opacity=".5" stroke-width="2"/>
+        <path d="M60 120 H20 M360 120 H400" stroke="#4a5090" stroke-width="8" stroke-linecap="round"/></svg>
+      <h2>Put the phone in your headset</h2><p class="lead">Screen facing you, then put it on. You'll see the planets: look at one and hold <b>Start</b> to open it.</p>
+      <div class="tips"><div>${ic('recenter')} Look straight ahead to centre the view</div><div>${ic('gamepad')} Xbox pad or tilt the phone to move</div><div>${ic('users')} Handing it over? Pick who's watching up top</div></div>
+      <div class="setup-actions"><button class="btn pri lg" data-act="setupDone">I'm in. Take me to orbit ${ic('right')}</button></div></div>`;
+    el.innerHTML = dots + skip + h;
+    setTimeout(() => $('[data-act=setupDone]')?.focus(), 400);
+  }
+}
+function finishSetup(){
+  S.setupDone = true; store.set('mvr-b-setup','1');
+  $('#setup').classList.remove('open');
+  $('#stage').style.opacity = 1; $('#top').style.opacity = 1;
+  warpTarget = .6; setTimeout(() => warpTarget = 0, 700);
+  refreshAll();
+  const sc = $('#scene'); sc.classList.remove('arrive'); void sc.offsetWidth; sc.classList.add('arrive');
+  setTimeout(() => { sc.classList.remove('arrive'); setFocus(S.focus, true); }, 1600);
+}
+
+/* ============ actions ============ */
+function refreshAll(){ renderWho(); renderCapsule(); renderHCard(); if (!S.area) renderOrbit(); else { renderHub(); renderFooter(); renderArea(); } renderDemo(); }
+function openCard(){ if (!S.connected){ connectFlow(); return; } renderHCard(); $('#hcard').classList.add('open'); $('#capsule').setAttribute('aria-expanded','true'); setTimeout(()=>$('#hcard .qa button')?.focus(),50); }
+function closeCard(){ $('#hcard').classList.remove('open'); $('#capsule').setAttribute('aria-expanded','false'); }
+function setConnected(v){
+  S.connected = v;
+  if (v){
+    S.phones.forEach(p => p.online = true);
+    const q = S.queue.splice(0);
+    refreshAll();
+    toast('Headset connected', q.length ? `Opening ${q.length} waiting thing${q.length>1?'s':''}` : `${S.phones[0]?.name||'Phone'} is ready`, 'headset');
+    q.forEach((it,i) => setTimeout(() => { it.apply(); refreshAll(); toast('Sent to headset', `Opening ${it.label}`); }, 900 + i*900));
+    addLog('INFO','phone','Headset connected');
+  } else { S.phones.forEach(p => { p.online = false; p.seen = 'just now'; }); closeCard(); refreshAll(); addLog('WARN','phone','Headset disconnected'); }
+}
+function connectFlow(){
+  if (!S.phones.length){ pairModal(); return; }
+  modal(`<h2>Connect your headset</h2><p class="hint">On <b>${esc(S.phones[0].name)}</b>, open MVR (or go to <span class="url">https://${S.ip}:8443</span>). It connects by itself.</p>
+    <div class="item" style="padding:16px"><span class="boot" style="all:unset"><span class="st spin" style="display:inline-block;width:20px;height:20px;border-radius:50%;border:2px solid rgba(255,255,255,.15);border-top-color:var(--accent-2);animation:spin .8s linear infinite"></span></span><div class="grow"><div class="t">Waiting for the phone...</div><div class="s">Same Wi-Fi as this laptop</div></div></div>
+    <div class="foot" style="justify-content:space-between"><button class="btn ghost" data-act="pair">Pair a different phone</button><div class="row"><button class="demo-btn" data-act="demoConnect">Demo: phone connects</button><button class="btn" data-act="closeModal">Close</button></div></div>`);
+}
+function pairModal(){
+  modal(`<h2>Pair a phone</h2><p class="hint">Scan with the phone that goes into the headset.</p>${pairHTML(false)}<div class="foot"><button class="btn" data-act="closeModal">Cancel</button></div>`, {wide:true});
+  startPairTimer();
+}
+function switchTo(id){
+  const p = prof(id); if (!p || id === S.inHeadset) return;
+  const go = () => launch(`${p.name}'s profile`, $(`[data-act=switchProfile][data-id=${id}]`), () => { S.inHeadset = id; S.libFor = null; if (S.show !== 'home') S.show = 'home'; }, 'Switching to');
+  if (p.pin){
+    modal(`<div style="text-align:center"><div class="av lg" style="--c:${p.color};margin:0 auto 12px">${esc(p.name[0])}</div><h2>Enter ${esc(p.name)}'s PIN</h2><p class="hint">Demo PIN: ${p.pin}</p><div style="display:flex;justify-content:center">${pinHTML()}</div></div><div class="foot" style="justify-content:center"><button class="btn" data-act="closeModal">Cancel</button></div>`, {
+      onMount: bg => { const pin = $('[data-pin]', bg); pin.addEventListener('done', () => { if (pinVal(pin) === p.pin){ closeModal(); go(); } else { pin.classList.remove('err'); void pin.offsetWidth; pin.classList.add('err'); $$('input',pin).forEach(i=>i.value=''); $('input',pin).focus(); } }); }
+    });
+  } else go();
+}
+function editProfile(id){
+  const p = id ? prof(id) : null;
+  modal(`<div class="row" style="flex-wrap:nowrap;gap:16px;margin-bottom:12px"><div class="av md" data-preview style="--c:${p?.color||COLORS[0]}">${p?esc(p.name[0]):'?'}</div><div><h2>${p?'Edit '+esc(p.name):'Add a person'}</h2><p class="hint" style="margin:0">${p?'Changes apply next time they put the headset on.':'They get their own lists, gallery and settings.'}</p></div></div>
+    <div id="pfRoot">${profileFormHTML(p)}</div>
+    ${p?`<div class="row" style="margin-top:8px"><button class="btn sm" data-act="resetProfile" data-id="${p.id}">${ic('refresh')} Reset their settings</button>${p.pin?`<button class="btn sm" data-act="clearPin" data-id="${p.id}">${ic('lock')} Remove PIN</button>`:''}<button class="btn danger sm" data-act="deleteProfile" data-id="${p.id}">${ic('trash')} Delete</button></div>`:''}
+    <div class="foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="saveProfile" data-id="${p?.id||''}">${p?'Save':'Add person'}</button></div>`, {onMount: bg => livePreview(bg)});
+}
+function confirmModal(title, text, okLabel, onOk, danger=true){
+  modal(`<h2>${title}</h2><p class="hint">${text}</p><div class="foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn ${danger?'danger':'pri'}" id="okBtn">${okLabel}</button></div>`, {onMount: bg => $('#okBtn', bg).onclick = () => { closeModal(); onOk(); }});
+}
+function folderPicker(title, options, onPick){
+  modal(`<div class="row" style="gap:10px;margin-bottom:6px"><span class="chip">${ic('folder')} Windows folder picker</span></div><h2>${title}</h2><p class="hint">In the real app this is the normal Windows "Select folder" window.</p>
+    <div class="picker">${options.map((o,i)=>`<label><input type="radio" name="fp" value="${i}" ${i===0?'checked':''}>${ic('folder')}<span class="grow"><b style="display:block;font-weight:600">${esc(o.name)}</b><span class="faint mono" style="font-size:12px">${esc(o.path)}</span></span></label>`).join('')}</div>
+    <div class="foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" id="pickOk">Select</button></div>`, {onMount: bg => $('#pickOk', bg).onclick = () => { const i = +$('input[name=fp]:checked', bg).value; closeModal(); onPick(options[i]); }});
+}
+function gameModal(i){
+  const g = i != null ? S.games[i] : {name:'', kind:'exe', path:'', title:'', opts:'', cover:4, art:'puzzle'};
+  modal(`<h2>${i!=null?'Edit '+esc(g.name):'Add a game'}</h2><p class="hint">MVR starts the game on this laptop and streams its window to the headset.</p>
+    <div class="field"><span class="lbl">Kind of game</span><div class="seg" role="group"><button type="button" data-act="segKind" data-v="exe" aria-pressed="${g.kind==='exe'}">Laptop game (.exe)</button><button type="button" data-act="segKind" data-v="web" aria-pressed="${g.kind==='web'}">Web game folder</button></div></div>
+    <div class="field"><label for="gName">Name</label><input id="gName" class="input" value="${esc(g.name)}" placeholder="e.g. Star Hopper" autofocus></div>
+    <div class="field"><label for="gPath">Where it is</label><div class="row" style="flex-wrap:nowrap"><input id="gPath" class="input mono" value="${esc(g.path)}" placeholder="C:\\Games\\..."><button class="btn" data-act="gamePath">Browse...</button></div></div>
+    <div class="field"><span class="lbl">Cover</span><div class="covers">${COVERS.map((c,k)=>`<label><input type="radio" name="gCover" value="${k}" ${k===g.cover?'checked':''} aria-label="Cover ${k+1}"><span style="--g:${c}"></span></label>`).join('')}<button class="btn sm" style="height:58px" data-act="toastOnly" data-t="Choose a cover image" data-s="Opens the Windows picture picker">${ic('image')} Image...</button></div></div>
+    <details class="adv"><summary>${ic('chevR')} More options</summary>
+      <div class="field"><label for="gTitle">Window title to stream</label><input id="gTitle" class="input" value="${esc(g.title)}" placeholder="Same as the name"></div>
+      <div class="field"><label for="gOpts">Launch options</label><input id="gOpts" class="input mono" value="${esc(g.opts)}" placeholder="-windowed"></div></details>
+    <div class="foot">${i!=null?`<button class="btn danger" data-act="gameRemove" data-i="${i}" style="margin-right:auto">${ic('trash')} Remove</button>`:''}<button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" data-act="gameSave" data-i="${i!=null?i:''}" data-kind="${g.kind}">${i!=null?'Save':'Add game'}</button></div>`);
+}
+function stopMvr(){
+  const d = document.createElement('div'); d.className = 'stopped';
+  d.innerHTML = `<div><div class="brand" style="justify-content:center;font-size:24px;margin-bottom:16px"><div class="lens"><i></i><i></i></div>MVR</div><h2 style="font:650 28px var(--font-d);margin:0 0 6px">MVR has stopped</h2><p class="muted">The headset is disconnected and the hidden browser is closed.</p><button class="btn pri lg" id="restartBtn" style="margin-top:16px">${ic('power')} Start MVR again</button></div>`;
+  document.body.appendChild(d); $('#restartBtn').focus();
+  $('#restartBtn').onclick = () => { d.remove(); toast('MVR started', 'Waiting for the headset', 'power'); setConnected(true); };
+  S.connected = false; refreshAll();
+}
+
+const A = {
+  land: el => { if (S.area) return; setFocus(+el.dataset.i, false); openArea(el.dataset.id); },
+  back: () => closeArea(),
+  goArea: el => { closeCard(); if (S.area === el.dataset.id) return; if (S.area){ S.area = el.dataset.id; S.focus = AREAS.findIndex(a=>a.id===el.dataset.id); $('#panel').style.setProperty('--pc', area(el.dataset.id).c[1]); renderArea(); } else openArea(el.dataset.id); },
+  openCard: () => $('#hcard').classList.contains('open') ? closeCard() : openCard(),
+  closeCard: () => closeCard(),
+  connect: () => connectFlow(),
+  demoConnect: () => { closeModal(); setConnected(true); },
+  closeModal: () => closeModal(),
+  showQueue: () => modal(`<h2>Waiting for the headset</h2><p class="hint">These open, in order, as soon as the headset connects.</p><div class="list">${S.queue.map((q,i)=>`<div class="item"><span class="faint">${i+1}</span><div class="grow"><div class="t">${esc(q.label)}</div></div><button class="btn ghost sm icon" data-act="unqueue" data-i="${i}" aria-label="Remove">${ic('x')}</button></div>`).join('')}</div><div class="foot"><button class="btn danger" data-act="clearQueue">Clear all</button><button class="btn pri" data-act="connect">Connect headset</button></div>`),
+  unqueue: el => { S.queue.splice(+el.dataset.i,1); closeModal(); refreshAll(); if (S.queue.length) A.showQueue(); },
+  clearQueue: () => { S.queue = []; closeModal(); refreshAll(); },
+  hsHome: el => launch('Home', el, () => { S.show = 'home'; }, 'Going to'),
+  hsRecentre: () => { toast('View recentred', 'Whatever the headset faces is now straight ahead', 'recenter'); },
+  hsStop: el => launch(SHOW_NAMES[S.show], el, () => { if (S.show==='theater') S.np.playing = false; S.show = 'home'; }, 'Stopped'),
+  switchProfile: el => switchTo(el.dataset.id),
+  addProfile: () => editProfile(null),
+  editProfile: el => editProfile(el.dataset.id),
+  swLocal: el => el.setAttribute('aria-checked', el.getAttribute('aria-checked') !== 'true'),
+  saveProfile: el => {
+    const root = el.closest('.modal'), f = readProfileForm(root);
+    if (!f.name){ $('#pfName', root).focus(); $('#pfName', root).style.borderColor = 'var(--bad)'; return; }
+    if (f.pin && f.pin.length !== 4){ const pn = $('[data-pin]',root); pn.classList.add('err'); return; }
+    const id = el.dataset.id;
+    if (id){ const p = prof(id); if (!f.admin && p.admin && S.profiles.filter(x=>x.admin).length === 1){ toast('Keep one grown-up', 'Someone needs to be able to change settings', 'warn', 'warn'); return; } Object.assign(p, {name:f.name, color:f.color, admin:f.admin}); if (f.pin) p.pin = f.pin; toast('Saved', f.name, 'check'); }
+    else { const nid = 'p'+Date.now(); S.profiles.push({id:nid, ...f}); S.cw[nid] = []; S.gallery[nid] = []; toast(`${f.name} added`, 'Put them in the headset from the top bar', 'users'); }
+    closeModal(); refreshAll();
+  },
+  resetProfile: el => { const p = prof(el.dataset.id); closeModal(); confirmModal(`Reset ${esc(p.name)}'s settings?`, 'Page size, sound and controller choices go back to normal. Their lists and gallery stay.', 'Reset', () => toast('Settings reset', p.name, 'refresh'), false); },
+  clearPin: el => { const p = prof(el.dataset.id); p.pin = ''; closeModal(); refreshAll(); toast('PIN removed', p.name, 'lock'); },
+  deleteProfile: el => { const p = prof(el.dataset.id); closeModal();
+    if (p.admin && S.profiles.filter(x=>x.admin).length === 1){ toast("Can't delete the only grown-up", 'Make someone else a grown-up first', 'warn', 'warn'); return; }
+    confirmModal(`Delete ${esc(p.name)}?`, 'Their Continue Watching list, gallery folders and settings are removed from this laptop. Files stay where they are.', 'Delete', () => { S.profiles = S.profiles.filter(x=>x.id!==p.id); if (S.inHeadset === p.id) S.inHeadset = S.profiles[0].id; refreshAll(); toast('Deleted', p.name, 'trash'); }); },
+  libFor: el => { S.libFor = el.dataset.id; renderArea(); },
+  rulesFor: el => { S.rulesFor = el.dataset.id; renderArea(); },
+  // watch
+  npToggle: () => { S.np.playing = !S.np.playing; if (S.connected) toast(S.np.playing?'Playing':'Paused', S.np.title, S.np.playing?'play':'pause'); refreshAll(); },
+  npSeek: el => { S.np.pos = Math.max(0, Math.min(S.np.dur, S.np.pos + +el.dataset.d)); refreshAll(); },
+  resume: el => { const pid = S.libFor || S.inHeadset, v = S.cw[pid][+el.dataset.i]; launch(v.title, el, () => { S.np = {...v, playing:true}; S.show = 'theater'; }, 'Resuming'); },
+  cwRemove: el => { const pid = S.libFor || S.inHeadset, v = S.cw[pid].splice(+el.dataset.i,1)[0]; renderArea(); toast('Removed from Continue watching', v.title, 'check'); },
+  pickVideo: el => folderPicker('Choose a 3D video', [{name:'Moon Landing (SBS).mp4', path:'D:\\Videos\\3D\\Moon Landing (SBS).mp4'},{name:'Aquarium 180.mp4', path:'D:\\Videos\\3D\\Aquarium 180.mp4'}], o => launch(o.name, $('[data-form=playUrl] .btn.pri'), () => { S.np = {title:o.name.replace(/\.mp4$/,''), src:'Local file', pos:0, dur:1800, playing:true, hue:280}; S.show='theater'; }, 'Playing')),
+  playThis: el => launch('this video', el, () => { S.np = {title:'Video from '+host(curWin().url), src:'From the browser', pos:0, dur:640, playing:true, hue:330}; S.show = 'theater'; }, 'Playing in the Theater:'),
+  // browse
+  nav: el => {
+    const w = curWin(), h = S.hist[w.id] || (S.hist[w.id] = {list:[w.url], i:0}), d = el.dataset.d;
+    if (d === 'back' && h.i > 0) h.i--; else if (d === 'fwd' && h.i < h.list.length-1) h.i++;
+    else if (d === 'home'){ navigate(S.settings.home, el); return; }
+    else if (d === 'reload'){ toast('Reloaded', host(w.url), 'refresh'); return; }
+    w.url = h.list[h.i]; w.title = titleFor(w.url); S.show = 'browser'; refreshAll();
+  },
+  goUrl: el => navigate(el.dataset.u, el),
+  key: el => { const k = el.dataset.k;
+    if (k === 'Mute'){ S.muted = !S.muted; renderArea(); toast(S.muted?'Muted':'Sound on', 'Headset browser', 'mute'); return; }
+    if (k === 'PlayPause' && S.show === 'theater'){ A.npToggle(); return; }
+    if (!S.connected){ toast('Headset not connected', 'Keys only work while it is connected', 'warn', 'warn'); return; }
+    toast(`Pressed ${el.textContent.trim()}`, 'in the headset browser', 'keyboard'); },
+  winSwitch: el => { S.activeWin = +el.dataset.id; S.show = 'browser'; refreshAll(); toast('Showing window', curWin().title, 'window'); },
+  winClose: el => { const id = +el.dataset.id; if (S.windows.length === 1){ toast('Last window', 'The headset needs one window open', 'warn', 'warn'); return; } S.windows = S.windows.filter(w=>w.id!==id); if (S.activeWin === id) S.activeWin = S.windows[0].id; renderArea(); },
+  winNew: el => { const id = Date.now(), priv = !!el.dataset.priv; const url = priv ? 'about:private' : S.settings.home; S.windows.push({id, title: priv?'New private window':titleFor(url), url, priv}); S.hist[id] = {list:[url], i:0};
+    launch(priv?'a private window':'a new window', el, () => { S.activeWin = id; S.show = 'browser'; }, 'Opened'); },
+  // gallery
+  galOpen: el => { const pid = S.libFor || S.inHeadset, f = S.gallery[pid][+el.dataset.i]; launch(f.name, el, () => { S.gallery[pid].unshift(...S.gallery[pid].splice(+el.dataset.i,1)); S.show = 'gallery'; }, 'Opening'); },
+  galMove: el => { const pid = S.libFor || S.inHeadset, L = S.gallery[pid], i = +el.dataset.i, j = i + +el.dataset.d; [L[i], L[j]] = [L[j], L[i]]; renderArea(); },
+  galRemove: el => { const pid = S.libFor || S.inHeadset, f = S.gallery[pid][+el.dataset.i]; confirmModal(`Remove "${esc(f.name)}"?`, 'It disappears from the headset Gallery. The files on the laptop are not touched.', 'Remove', () => { S.gallery[pid].splice(+el.dataset.i,1); renderArea(); toast('Folder removed', f.name, 'check'); }); },
+  galAdd: () => { const pid = S.libFor || S.inHeadset; folderPicker('Add a folder', [{name:'Moon Kids comics', path:'D:\\Comics\\Moon Kids'},{name:'School trip', path:'D:\\Photos\\School trip 2026'},{name:'Screenshots', path:'C:\\Users\\Alex\\Pictures\\Screenshots'}], o => { (S.gallery[pid] = S.gallery[pid]||[]).push({name:o.name, path:o.path, count:20+Math.floor(Math.random()*90), missing:false, h:[Math.random()*360|0, Math.random()*360|0, Math.random()*360|0]}); renderArea(); toast('Folder added', `${o.name} is on ${prof(pid).name}'s shelf`, 'folder'); }); },
+  // games
+  gamePlay: el => { const g = S.games[+el.dataset.i]; launch(g.name, el, () => { S.show = 'game'; S.lastGame = g.name; }, 'Starting'); },
+  gameEdit: el => gameModal(+el.dataset.i),
+  gameAdd: () => gameModal(null),
+  segKind: el => { $$('[data-act=segKind]', el.parentNode).forEach(b => b.setAttribute('aria-pressed', b === el)); $('[data-act=gameSave]').dataset.kind = el.dataset.v; },
+  gamePath: () => { const kind = $('[data-act=gameSave]').dataset.kind; $('#gPath').value = kind === 'exe' ? 'C:\\Games\\Galaxy Golf\\golf.exe' : 'D:\\WebGames\\galaxy-golf'; if (!$('#gName').value) $('#gName').value = 'Galaxy Golf'; },
+  gameSave: el => { const name = $('#gName').value.trim(); if (!name){ $('#gName').focus(); $('#gName').style.borderColor='var(--bad)'; return; }
+    const g = {name, kind:el.dataset.kind, path:$('#gPath').value, title:$('#gTitle').value || name, opts:$('#gOpts').value, cover:+($('input[name=gCover]:checked')||{value:4}).value, art: el.dataset.i!=='' ? S.games[+el.dataset.i].art : 'puzzle'};
+    if (el.dataset.i !== '') S.games[+el.dataset.i] = g; else S.games.push(g); closeModal(); refreshAll(); toast(el.dataset.i!==''?'Game saved':'Game added', name, 'gamepad'); },
+  gameRemove: el => { const g = S.games.splice(+el.dataset.i,1)[0]; closeModal(); refreshAll(); toast('Game removed', g.name, 'trash'); },
+  // family / phones
+  pair: () => pairModal(),
+  newCode: () => { const inSetup = !!$('#setup.open'); if (inSetup) goStep('pair'); else pairModal(); },
+  phoneJoined: el => {
+    const qp = $('#qrPlanet'); if (qp){ qp.classList.add('joined'); qp.querySelector('.qr').innerHTML = `<div style="display:grid;place-items:center;height:100%;color:#0b5642">${ic('check').replace('class="i ','class="i " style="width:70%;height:70%;stroke-width:2.4" ')}</div>`; }
+    const st = $('#pairStatus'); if (st) st.innerHTML = `<span style="color:var(--ok);font-weight:600">${ic('check')} Galaxy A08 paired</span>`;
+    if (!S.phones.some(p=>p.name==='Galaxy A08')) S.phones.push({id:'ph'+Date.now(), name:'Galaxy A08', model:'Samsung SM-A085F', online:true, seen:'Connected now', added:'today'});
+    else if (!el.dataset.setup) S.phones.push({id:'ph'+Date.now(), name:'Phone '+(S.phones.length+1), model:'Android', online:false, seen:'just now', added:'today'});
+    setTimeout(() => { if (el.dataset.setup){ S.connected = true; goStep('ready'); } else { closeModal(); setConnected(true); toast('Phone paired', 'It can now be the headset', 'phone'); } }, 1100);
+  },
+  phoneRename: el => { const ph = S.phones.find(p=>p.id===el.dataset.id); modal(`<h2>Rename phone</h2><p class="hint">A name you'll recognise, like "Mia's headset".</p><div class="field"><input id="phName" class="input" value="${esc(ph.name)}" autofocus></div><div class="foot"><button class="btn" data-act="closeModal">Cancel</button><button class="btn pri" id="okBtn">Save</button></div>`, {onMount: bg => $('#okBtn',bg).onclick = () => { ph.name = $('#phName',bg).value.trim() || ph.name; closeModal(); refreshAll(); toast('Renamed', ph.name, 'phone'); }}); },
+  phoneRevoke: el => { const ph = S.phones.find(p=>p.id===el.dataset.id); confirmModal(`Remove ${esc(ph.name)}?`, 'It can no longer connect as the headset until you pair it again.', 'Remove', () => { S.phones = S.phones.filter(p=>p.id!==ph.id); if (!S.phones.length) setConnected(false); refreshAll(); toast('Phone removed', ph.name, 'phone'); }); },
+  legacyRevoke: () => confirmModal('Turn off the old shared key?', 'Phones that connected before pairing existed will need to be paired. Recommended.', 'Turn off', () => { S.legacyKey = false; refreshAll(); toast('Old key turned off', 'Only paired phones can connect now', 'shield'); }),
+  // settings
+  toggle: el => { const k = el.dataset.k; S.settings[k] = !S.settings[k]; el.setAttribute('aria-checked', S.settings[k]); toast(S.settings[k]?'On':'Off', {sound:'Browser sound on laptop (next start)', openAtStart:'Open window at start', tray:'Tray icon'}[k], 'check'); },
+  ytUpdate: el => { el.disabled = true; el.innerHTML = 'Updating...'; addLog('INFO','yt-dlp','Downloading update'); setTimeout(() => { S.settings.ytdlp = S.settings.ytdlpNew; addLog('INFO','yt-dlp','Updated to '+S.settings.ytdlp); renderArea(); toast('Video helper updated', 'Version '+S.settings.ytdlp, 'download'); }, 1600); },
+  pickBrave: () => folderPicker('Where is Brave?', [{name:'brave.exe (installed)', path:'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe'},{name:'brave.exe (portable)', path:'D:\\Apps\\BravePortable\\brave.exe'}], o => { S.settings.brave = o.path; renderArea(); toast('Brave location saved', 'Used next time MVR starts', 'check'); }),
+  logFollow: () => { S.logFollow = !S.logFollow; S.logsOpen = true; renderArea(); },
+  logCopy: () => { const txt = S.logs.filter(matchLog).map(l=>`${l.t} ${l.lv} ${l.src} ${l.msg}`).join('\n'); try{ navigator.clipboard.writeText(txt); }catch(e){} toast('Log copied', `${S.logs.filter(matchLog).length} lines`, 'copy'); },
+  stopMvr: () => confirmModal('Stop MVR?', 'The headset disconnects and the hidden browser closes. You can start it again from the Start menu.', 'Stop MVR', stopMvr),
+  toastOnly: el => toast(el.dataset.t, el.dataset.s, 'image'),
+  // setup
+  setupNext: el => goStep(el.dataset.to),
+  setupSkip: () => finishSetup(),
+  setupProfile: () => { const root = $('#pfRoot'), f = readProfileForm(root);
+    if (!f.name){ $('#pfName').focus(); $('#pfName').style.borderColor='var(--bad)'; return; }
+    if (f.pin && f.pin.length !== 4){ $('[data-pin]',root).classList.add('err'); return; }
+    const ex = S.profiles.find(p=>p.admin); Object.assign(ex, {name:f.name, color:f.color, pin:f.pin, admin:true});
+    S.inHeadset = ex.id; S.show = 'home'; goStep('pair'); },
+  setupDone: () => finishSetup()
+};
+function titleFor(u){ const h = host(u); if (h.includes('youtube')) return 'YouTube'; if (h.includes('wikipedia')) return decodeURIComponent((u.split('/wiki/')[1]||'Wikipedia').replace(/_/g,' ')) + ' - Wikipedia'; if (u==='about:private') return 'New private window'; return h; }
+function navigate(raw, el){
+  let u = raw.trim(); if (!u) return;
+  if (!/^[a-z]+:/i.test(u)) u = /\.[a-z]{2,}/i.test(u) && !/\s/.test(u) ? 'https://' + u : 'https://search.brave.com/search?q=' + encodeURIComponent(u);
+  const w = curWin(), h = S.hist[w.id] || (S.hist[w.id] = {list:[w.url], i:0});
+  launch(host(u), el, () => { h.list = h.list.slice(0, h.i+1); h.list.push(u); h.i = h.list.length-1; w.url = u; w.title = titleFor(u); w.priv = w.priv && u === 'about:private'; S.show = 'browser'; }, 'Opening');
+}
+
+/* forms + inputs */
+document.addEventListener('submit', e => {
+  const f = e.target.closest('[data-form]'); if (!f) return; e.preventDefault();
+  const k = f.dataset.form, btn = f.querySelector('[type=submit]');
+  if (k === 'go') navigate(f.u.value, btn);
+  else if (k === 'type'){ const t = f.t.value; if (!t) return; if (!S.connected){ toast('Headset not connected', 'Text can only be typed while it is connected', 'warn', 'warn'); return; } beam(btn, () => toast('Typed into the headset', `"${t.slice(0,40)}"`, 'keyboard')); f.t.value = ''; }
+  else if (k === 'playUrl'){ const u = f.u.value.trim() || 'https://www.youtube.com/watch?v=3d-reef'; launch('your video', btn, () => { S.np = {title:'Video from '+host(u), src:'YouTube VR', pos:0, dur:900, playing:true, hue:180}; S.show = 'theater'; }, 'Playing'); f.u.value = ''; }
+  else if (k === 'homeUrl'){ S.settings.home = f.u.value.trim() || S.settings.home; toast('Home page saved', S.settings.home, 'home'); }
+});
+let zoomT = null;
+document.addEventListener('input', e => {
+  const k = e.target.dataset?.input; if (!k) return;
+  if (k === 'zoom'){ const v = +e.target.value; S.settings.zoom = v; e.target.style.setProperty('--v', (v-1)*100+'%'); $$('[data-live=zoom]').forEach(x=>x.textContent = v.toFixed(1)+'x'); clearTimeout(zoomT); zoomT = setTimeout(() => toast('Page size '+v.toFixed(1)+'x', S.connected?'Applied in the headset':'Applies when the headset connects', 'check'), 500); }
+  if (k === 'logFilter'){ S.logFilter = e.target.value; renderLogs(); }
+  if (k === 'brave'){ S.settings.brave = e.target.value; }
+});
+document.addEventListener('toggle', e => { if (e.target.matches?.('[data-logs]')){ S.logsOpen = e.target.open; if (e.target.open) renderLogs(); } }, true);
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act]');
+  if (!t){ if (!e.target.closest('#hcard') && !e.target.closest('#capsule')) closeCard(); if (!e.target.closest('#demo')) $('#demo').classList.remove('open'); return; }
+  if (t.closest('#demo')) return;
+  const f = A[t.dataset.act]; if (f){ e.preventDefault(); f(t); }
+});
+$('#capsule').addEventListener('click', e => { e.stopPropagation(); if (!S.connected) connectFlow(); else A.openCard(); });
+
+/* keyboard */
+document.addEventListener('keydown', e => {
+  const tag = (e.target.tagName||'').toLowerCase(), typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+  if (e.key === 'Escape'){
+    if (modalClose){ closeModal(); return; }
+    if ($('#hcard').classList.contains('open')){ closeCard(); $('#capsule').focus(); return; }
+    if ($('#demo').classList.contains('open')){ $('#demo').classList.remove('open'); return; }
+    if ($('#setup.open')) return;
+    if (S.area){ closeArea(); return; }
+    return;
+  }
+  if (typing || modalClose || $('#setup.open')) return;
+  if (!S.area && !$('#hcard').classList.contains('open')){
+    const inTop = e.target.closest && e.target.closest('.top');
+    if (inTop) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown'){ e.preventDefault(); setFocus(S.focus + 1); }
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp'){ e.preventDefault(); setFocus(S.focus - 1); }
+    else if (e.key === 'Enter' && !e.target.closest('button,[role=button]')){ e.preventDefault(); openArea(AREAS[S.focus].id); }
+    else if (e.key === 'Home'){ setFocus(0); } else if (e.key === 'End'){ setFocus(AREAS.length-1); }
+  }
+});
+document.addEventListener('mouseover', e => { const pl = e.target.closest('.planet'); if (pl && !S.area && +pl.dataset.i !== S.focus) setFocus(+pl.dataset.i, false); });
+
+/* controller (Gamepad API): d-pad / stick to move, A to land, B to go back */
+let padLast = 0;
+function pollPad(){
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  if (pads.length && performance.now() - padLast > 220){
+    const g = pads[0], b = i => g.buttons[i]?.pressed, ax = g.axes[0] || 0;
+    let acted = true;
+    if (b(15) || ax > .6) setFocus(S.focus + (S.area?0:1)); else if (b(14) || ax < -.6) setFocus(S.focus - (S.area?0:1));
+    else if (b(0)){ if (modalClose) $('.modal .btn.pri')?.click(); else if (!S.area) openArea(AREAS[S.focus].id); else document.activeElement?.click(); }
+    else if (b(1)){ if (modalClose) closeModal(); else closeArea(); }
+    else acted = false;
+    if (acted) padLast = performance.now();
+  }
+  requestAnimationFrame(pollPad);
+}
+
+/* ============ demo pill ============ */
+function renderDemo(){
+  $('#demoMenu').innerHTML = `<b>Prototype controls</b><p>Flow</p><button data-d="setup">Restart first-run setup</button><p>Headset</p><button data-d="conn" class="${S.connected?'on':''}">Connected</button><button data-d="disc" class="${!S.connected?'on':''}">Disconnected</button><p>Headset shows</p>${Object.keys(SHOW_NAMES).map(k=>`<button data-d="show" data-v="${k}" class="${S.show===k?'on':''}">${SHOW_NAMES[k]}</button>`).join('')}`;
+}
+$('#demoBtn').addEventListener('click', e => { e.stopPropagation(); $('#demo').classList.toggle('open'); renderDemo(); });
+$('#demoMenu').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
+  const d = b.dataset.d;
+  if (d === 'setup'){ $('#demo').classList.remove('open'); openSetup('welcome'); return; }
+  if (d === 'conn' && !S.connected) setConnected(true);
+  if (d === 'disc' && S.connected) setConnected(false);
+  if (d === 'show'){ S.show = b.dataset.v; if (S.show === 'theater') S.np.playing = true; refreshAll(); }
+  renderDemo();
+});
+
+/* ============ live ticking ============ */
+let tick = 0;
+setInterval(() => {
+  tick++;
+  if (S.connected){
+    const base = S.show === 'game' ? 52 : 60;
+    S.fps = Math.max(40, Math.min(60, base - Math.floor(Math.random()*(S.show==='game'?9:3))));
+    if (tick % 45 === 0 && S.battery > 5) S.battery--;
+    S.cpu = Math.max(8, Math.min(90, S.cpu + Math.round((Math.random()-.5)*6) + (S.show==='game'?1:0) - (S.cpu>45?2:0)));
+    S.gpu = Math.max(10, Math.min(95, S.gpu + Math.round((Math.random()-.5)*7) - (S.gpu>60?2:0)));
+    if (tick % 7 === 0) S.net = Math.random() < .2 ? 3 : 4;
+    if (S.show === 'theater' && S.np.playing){ S.np.pos = Math.min(S.np.dur, S.np.pos + 1); }
+  }
+  $$('[data-live=fps]').forEach(e => e.textContent = S.connected ? S.fps : '-');
+  $$('[data-live=battery]').forEach(e => e.textContent = S.battery + '%');
+  $$('[data-live=cpu]').forEach(e => e.textContent = S.cpu + '%');
+  $$('[data-live=gpu]').forEach(e => e.textContent = S.gpu + '%');
+  $$('[data-live=net]').forEach(e => e.innerHTML = bars(S.net));
+  $$('[data-live=nppos]').forEach(e => e.textContent = fmt(S.np.pos));
+  $$('[data-live=npbar]').forEach(e => e.style.width = (S.np.pos/S.np.dur*100) + '%');
+  if (S.connected && tick % 2 === 0){
+    const fr = frameSVG(S.show);
+    $$('[data-frame]').forEach(e => e.innerHTML = fr);
+    const sc = $('[data-screen]'); if (sc){ const svg = sc.querySelector('svg'); if (svg) svg.outerHTML = frameSVG('browser'); }
+    const art = $('.np .art'); if (art && S.show === 'theater') art.innerHTML = frameSVG('theater');
+  }
+  if (Math.random() < .45){ const l = LOGS[Math.floor(Math.random()*LOGS.length)]; if (S.connected || l[1]==='host') addLog(l[0], l[1], l[2]); }
+}, 1000);
+
+/* ============ boot ============ */
+function seedLogs(){
+  [['INFO','host','MVR starting'],['INFO','browser','Brave started (hidden window)'],['INFO','encoder','Found Intel Quick Sync, using it'],['DEBUG','encoder','NVENC not available on MX130'],['INFO','net','Secure certificate ready'],['INFO','phone','Galaxy A08 joined from 192.168.1.34'],['INFO','theater','Playing "Coral Reef in 3D"']].forEach(l => addLog(...l));
+}
+function boot(){
+  initStars(); drawStars(); seedLogs();
+  const q = new URLSearchParams((location.hash.slice(1) || '') + '&' + location.search.slice(1));
+  const has = k => q.has(k);
+  if (has('still')) document.documentElement.classList.add('still');
+  S.setupDone = store.get('mvr-b-setup') === '1' || has('skip-setup') || has('area') || has('card');
+  if (has('setup')) S.setupDone = false;
+  if (has('show') && SHOW_NAMES[q.get('show')]) S.show = q.get('show');
+  if (has('disconnected')){ S.connected = false; S.phones.forEach(p => { p.online = false; p.seen = '10 min ago'; }); }
+  if (has('queue')){ S.queue = [{label:'Coral Reef in 3D', apply:()=>{S.show='theater';}},{label:'Star Hopper', apply:()=>{S.show='game';}}]; }
+  refreshAll();
+  if (!S.setupDone){ openSetup(q.get('step') || 'welcome'); }
+  else {
+    if (has('area')) openArea(q.get('area'), {instant:true});
+    else { const sc = $('#scene'); sc.classList.add('arrive'); setTimeout(() => { sc.classList.remove('arrive'); setFocus(S.focus, true); }, 1500); }
+    if (has('card')) setTimeout(openCard, 50);
+    if (has('modal')){ const m = q.get('modal'); setTimeout(() => m === 'pair' ? pairModal() : m === 'profile' ? editProfile(null) : m === 'game' ? gameModal(0) : m === 'connect' ? connectFlow() : null, 80); }
+  }
+  if (has('logs')) { S.logsOpen = true; renderArea(); }
+  requestAnimationFrame(pollPad);
+}
+addEventListener('resize', () => { initStars(); layoutOrbit(); setFocus(S.focus, false); });
+boot();
+</script>
+</body>
+</html>

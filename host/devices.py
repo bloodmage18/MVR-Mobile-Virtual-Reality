@@ -169,6 +169,20 @@ def revoke(dev_id) -> dict | None:
         return dev
 
 
+def rename(dev_id, name) -> str:
+    """"" when renamed, else why not."""
+    name = re.sub(r"[\x00-\x1f\x7f]", "", str(name or "")).strip()[:30]
+    if not name:
+        return "a name is needed"
+    with _lock:
+        dev = next((x for x in _load()["devices"] if x.get("id") == dev_id), None)
+        if dev is None:
+            return "unknown phone"
+        dev["name"] = name
+        _save()
+    return ""
+
+
 def hash_of(key) -> str:
     return _h(key) if isinstance(key, str) else ""
 

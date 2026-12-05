@@ -23,14 +23,15 @@ or the phone, drives everything.
    Brave.
 2. **Sign in once** (optional): `launchers\sign_in.bat` opens the hidden browser's profile in a normal window.
    Sign in to YouTube and other sites, then close it.
-3. **Start**: double-click `start.bat`. A small **MVR** window opens on the laptop.
-4. **Pair the phone** (same Wi-Fi): press **Pair a phone** in that window and scan the QR code with the phone (or
+3. **Start**: double-click `start.bat`. The **MVR desktop app** opens (and a tray icon, bottom right).
+4. **Pair the phone** (same Wi-Fi): press **Pair a phone** in the app and scan the QR code with the phone (or
    open the address it shows and type the code). The first time, install and trust the laptop's certificate
    (`/ca.crt`, see [phone_games/README.md](phone_games/README.md), "Trust this laptop").
 5. The phone opens its own address: save it. Tap the start screen, put the phone in the headset.
 
-Each phone's address holds its own key: don't share it. Revoke a phone in the same window. Full instructions and
-controls: [host/README.md](host/README.md).
+Each phone's address holds its own key: don't share it. The desktop app also has the remote control, phones,
+profiles, library (Gallery folders, games, Continue Watching), settings and logs. Full instructions and controls:
+[host/README.md](host/README.md).
 
 ## Folders
 

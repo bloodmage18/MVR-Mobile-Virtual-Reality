@@ -96,8 +96,16 @@ def _load_certs():
     return certs
 
 
+LOG_RING: "collections.deque[tuple[int, str]]" = collections.deque(maxlen=800)   # the desktop app's log view
+_log_seq = 0
+
+
 def log(msg: str) -> None:
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", flush=True)
+    global _log_seq
+    line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+    _log_seq += 1
+    LOG_RING.append((_log_seq, line))
+    print(line, flush=True)
 
 
 # ================================================================ access key / folders
@@ -167,10 +175,10 @@ def profile_in_use() -> str | None:
     return None
 
 
-def port_free(port: int) -> bool:
+def port_free(port: int, host: str = "0.0.0.0") -> bool:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        s.bind(("0.0.0.0", port))
+        s.bind((host, port))
         return True
     except OSError:
         return False
@@ -1777,6 +1785,7 @@ class VRBrowser:
             self._perf_others(rec)
         rec["wins"] = len(self.tabs)
         rec["frozen"] = sum(1 for t in self.tabs.values() if t.frozen)
+        client.last_perf = rec                         # the desktop app's dashboard
         with contextlib.suppress(Exception):
             with PERF_LOG.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(rec) + "\n")
@@ -2431,6 +2440,9 @@ class VRBrowser:
                 await self.update_cast()                # screencast only while the browser is on show
             return
         if t == "vpos":                                 # T2: where the phone is in the video (every 10 s)
+            with contextlib.suppress(TypeError, ValueError):
+                self.vpos = {"time": float(m.get("time")), "dur": float(m.get("dur") or 0) or None,
+                             "paused": bool(m.get("paused")), "at": time.monotonic()}
             if self.hist_key and self.mode == "vr":
                 import theater_lib
                 theater_lib.position(self.hist_key, m.get("time"), m.get("dur"))
@@ -4651,7 +4663,8 @@ async def main_async(args) -> int:
         from video_resolve import find_ffmpeg
         ff = find_ffmpeg()
         if ff:
-            log(f"[video] H.264 encoders on this machine: {encoders.describe(encoders.available(ff))}")
+            vb.encoders_desc = encoders.describe(encoders.available(ff))
+            log(f"[video] H.264 encoders on this machine: {vb.encoders_desc}")
     import threading
     threading.Thread(target=_probe_encoders, daemon=True).start()
     if not LAPTOP_SOUND:
@@ -4663,7 +4676,28 @@ async def main_async(args) -> int:
     urls = [f"https://{ip}:{args.port}/?k={legacy}" for ip in ips] if legacy else []
     bases = [f"https://{ip}:{args.port}" for ip in ips]
     print_banner(urls, bases, devices.new_code()["code"])
-    if not args.no_keyboard:
+    import admin
+    server_ref: dict = {}
+
+    def stop_all() -> None:
+        for sv in server_ref.values():
+            sv.should_exit = True
+    actx = admin.Ctx(vb, sys.modules[__name__], bases, args.port, args.admin_port, stop_all)
+    admin_server = None
+    if port_free(args.admin_port, "127.0.0.1"):
+        admin_server = uvicorn.Server(uvicorn.Config(admin.build(actx), host="127.0.0.1", port=args.admin_port,
+                                                     log_level="warning", access_log=False, ws="websockets"))
+        server_ref["admin"] = admin_server
+        asyncio.create_task(admin_server._serve())      # _serve: the main server owns Ctrl+C
+        threading.Thread(target=lambda: actx.ytdlp.update(version=admin.ytdlp_version()), daemon=True).start()
+        print(f"  DESKTOP APP:   {actx.url}   (this laptop only)")
+        if args.app:
+            asyncio.get_running_loop().call_later(1.5, admin.open_app, actx)
+        if args.tray:
+            admin.start_tray(actx, asyncio.get_running_loop())
+    else:
+        log(f"[app] port {args.admin_port} is busy: no desktop app (--admin-port to use another)")
+    if args.tk_window and not args.no_keyboard:
         import typing_window
         loop = asyncio.get_running_loop()
 
@@ -4685,6 +4719,7 @@ async def main_async(args) -> int:
     server = uvicorn.Server(uvicorn.Config(build_app(vb, ph), host=args.bind, port=args.port, log_level="warning",
                                            access_log=False, ws="websockets",
                                            ssl_certfile=str(ph.CERT_FILE), ssl_keyfile=str(ph.KEY_FILE)))
+    server_ref["main"] = server
     wd = asyncio.create_task(vb.watchdog())
     try:
         await server.serve()
@@ -4709,9 +4744,12 @@ def main() -> None:
     ap.add_argument("--port", type=int, default=8443)
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--ip", help="LAN IP to advertise instead of auto-detect")
-    ap.add_argument("--zoom", type=float, default=1.25, help="page zoom (bigger text, fewer columns)")
+    ap.add_argument("--zoom", type=float, default=None, help="page zoom (bigger text, fewer columns; default: settings)")
     ap.add_argument("--login", action="store_true", help="open a normal Brave window to sign in once")
-    ap.add_argument("--no-keyboard", action="store_true", help="do not open the laptop typing window")
+    ap.add_argument("--no-keyboard", action="store_true", help="(old) do not open the small Tk window")
+    ap.add_argument("--tk-window", action="store_true", help="also open the old small Tk window")
+    ap.add_argument("--no-app", action="store_true", help="do not open the desktop app window / tray icon")
+    ap.add_argument("--admin-port", type=int, default=8460, help="the desktop app's local port (127.0.0.1 only)")
     ap.add_argument("--headless", action="store_true",
                     help="old mode: headless Brave instead of the hidden off-screen window (no Tor windows)")
     ap.add_argument("--laptop-sound", action="store_true",
@@ -4719,9 +4757,19 @@ def main() -> None:
     ap.add_argument("--no-freeze", action="store_true", help="keep background windows running (no pausing)")
     ap.add_argument("--profile", help="Brave profile folder (default data/browser_profile; for tests)")
     args = ap.parse_args()
-    global HEADLESS, PROFILE, FREEZE, LAPTOP_SOUND
+    global HEADLESS, PROFILE, FREEZE, LAPTOP_SOUND, HOME_URL, BRAVE
+    sys.path.insert(0, str(HERE))
+    import settings_store
+    st = settings_store.load()
+    HOME_URL = st["home_url"]
+    if Path(st["brave_path"]).is_file():
+        BRAVE = Path(st["brave_path"])
+    if args.zoom is None:
+        args.zoom = st["zoom"]
+    args.app = st["open_app"] and not args.no_app
+    args.tray = st["tray"] and not args.no_app
     HEADLESS = bool(args.headless)
-    LAPTOP_SOUND = bool(args.laptop_sound)
+    LAPTOP_SOUND = bool(args.laptop_sound) or st["laptop_sound"]
     FREEZE = not args.no_freeze
     if args.profile:
         PROFILE = Path(args.profile).resolve()

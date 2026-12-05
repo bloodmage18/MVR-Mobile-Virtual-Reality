@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MVR - Desktop app concepts</title>
+<style>
+  :root { --bg: #070912; --card: #10142a; --line: #232a4d; --text: #e9ecff; --dim: #8f97c4; --accent: #7c8cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: radial-gradient(1200px 600px at 50% -10%, #1a2150 0%, var(--bg) 60%);
+         color: var(--text); font: 15px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, sans-serif; padding: 48px 24px; }
+  h1 { margin: 0 0 6px; font-size: 28px; text-align: center; }
+  p.sub { margin: 0 auto 36px; color: var(--dim); text-align: center; max-width: 640px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; max-width: 1100px; margin: 0 auto; }
+  a.card { display: flex; flex-direction: column; gap: 10px; padding: 24px; border-radius: 18px; background: var(--card);
+           border: 1px solid var(--line); color: inherit; text-decoration: none; transition: transform .15s, border-color .15s; }
+  a.card:hover, a.card:focus-visible { transform: translateY(-3px); border-color: var(--accent); outline: none; }
+  .tag { font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--accent); font-weight: 700; }
+  .name { font-size: 22px; font-weight: 700; }
+  .desc { color: var(--dim); }
+  .open { margin-top: auto; color: var(--accent); font-weight: 600; }
+  .note { max-width: 1100px; margin: 28px auto 0; color: var(--dim); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+  <h1>MVR desktop app: three concepts</h1>
+  <p class="sub">Clickable prototypes with demo data. Nothing here touches the real headset. Each one has a small
+    <b>Demo</b> pill in a corner: use it to replay first-time setup, connect or disconnect the headset, and change
+    what the headset is showing.</p>
+  <div class="grid">
+    <a class="card" href="a_cockpit.html"><span class="tag">Concept A</span><span class="name">Cockpit</span>
+      <span class="desc">The window is the headset. Both lens views sit in the middle with a game-style HUD;
+        big actions sit in a dock below, and everything else slides in over the view.</span><span class="open">Open →</span></a>
+    <a class="card" href="b_launcher.html"><span class="tag">Concept B</span><span class="name">Launcher</span>
+      <span class="desc">Matches the space Home in the headset. Each area is a planet you fly to, profiles are
+        avatars along the top, and a status capsule shows the headset.</span><span class="open">Open →</span></a>
+    <a class="card" href="c_companion.html"><span class="tag">Concept C</span><span class="name">Companion</span>
+      <span class="desc">Like a headset maker's phone app. The headset drawing shows its own state, a guide always
+        names the next step, and Cast sends things to the headset. Four big tabs.</span><span class="open">Open →</span></a>
+  </div>
+  <p class="note">Pick one (or mix parts: "A's dock with C's library", for example), and that version gets built for real.</p>
+</body>
+</html>
