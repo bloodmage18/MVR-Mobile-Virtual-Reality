@@ -65,7 +65,6 @@ var _sfx := {}
 var _engine: AudioStreamPlayer
 var _countdown := 0.0
 var _place := 6
-var _best_place := 6
 
 
 func _ready() -> void:
@@ -150,12 +149,12 @@ func _start() -> void:
 	_new_best = false
 	track.reset(false)
 	rivals.reset(false)
+	sky.reset()
 	ship.reset()
 	ship.bound_radius = 40.0
 	ship.floor_y = -14.0
 	ship.recenter()
 	_place = rivals.place(0.0)
-	_best_place = _place
 	_countdown = 3.0
 	_set_state(State.COUNTDOWN)
 	_show_message("3", 0.9)
@@ -163,6 +162,7 @@ func _start() -> void:
 
 
 func _to_menu() -> void:
+	ship.reset()
 	track.reset(true)
 	rivals.reset(true)
 	_set_state(State.MENU)
@@ -204,7 +204,6 @@ func _fly(delta: float) -> void:
 		_show_message("OVERTAKE!  %s" % PLACES[p - 1], 1.4)
 		_play("ring", -8.0)
 	_place = p
-	_best_place = mini(_best_place, p)
 	ship.bound_radius = lerpf(ship.bound_radius, track.radius_ahead(speed * 1.2), 1.0 - exp(-3.0 * delta))
 	var fl: float = track.floor_ahead(speed * 1.2)
 	ship.floor_y = lerpf(ship.floor_y, fl, 1.0 - exp(-3.0 * delta))   # ground coming: the ship is lifted gently
@@ -239,6 +238,8 @@ func _on_destroyed() -> void:
 
 
 func _on_scored(points: int, sound: String) -> void:
+	if state != State.PLAY:                        # a shot landing after the jet went down or during pause
+		return
 	score += points
 	_play(sound, -4.0)
 
@@ -317,7 +318,7 @@ func _apply_settings() -> void:
 
 func _update_hud(delta: float) -> void:
 	score_label.text = str(int(score))
-	place_label.text = "%s / %d" % [PLACES[clampi(_place, 1, 8) - 1], rivals.count + 1] if state != State.MENU else ""
+	place_label.text = "%s / %d" % [PLACES[clampi(_place, 1, 8) - 1], rivals.count + 1] if not rivals.racers.is_empty() else ""
 	speed_label.text = "%d\nm/s" % int(speed)
 	boost_pivot.scale.x = maxf(ship.boost, 0.001)
 	(boost_bar.material_override as StandardMaterial3D).albedo_color = Color(1.0, 0.75, 0.3) if ship.boosting else Color(0.35, 0.8, 1.0)

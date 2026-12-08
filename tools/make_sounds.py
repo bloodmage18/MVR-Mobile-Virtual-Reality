@@ -3,6 +3,8 @@ Generates every sound the school level uses, from scratch (no downloads, no lice
 
     .venv\\Scripts\\python tools\\make_sounds.py
 
+Needs numpy (a dev tool only, so it is not in requirements.txt):  python -m pip install numpy
+
 Writes 16-bit mono WAVs to games/school/audio/. Re-run after tweaking anything here;
 Godot re-imports them when the editor next opens (or with --import).
 """

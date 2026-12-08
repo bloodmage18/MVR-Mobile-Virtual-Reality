@@ -110,19 +110,6 @@ def log(msg: str) -> None:
 
 
 # ================================================================ access key / folders
-def load_token(cert_dir: Path) -> str:
-    f = cert_dir / "vrb_token.txt"
-    try:
-        t = f.read_text(encoding="utf-8").strip()
-        if len(t) >= 16:
-            return t
-    except OSError:
-        pass
-    t = secrets.token_urlsafe(16)
-    f.write_text(t, encoding="utf-8")
-    return t
-
-
 def lock_dir(path: Path) -> None:
     """Only the current Windows user may open this folder (it holds login cookies). Folder-level
     (OI)(CI) grant with inheritance removed; files inside inherit it (no /T: that breaks files)."""
@@ -824,6 +811,7 @@ class Client:
         self.ip = ws.client.host if ws.client else "?"
         self.frames = 0
         self.caps: dict | None = None             # G2 "caps" (sanitized)
+        self.profile_id: str | None = None        # the profile THIS phone unlocked (PIN or token)
         self.caps_t = 0.0
         self.perf_logged = 0.0                    # Round A: last console [perf] line
 
@@ -849,7 +837,7 @@ class Client:
             await self.ev.wait()
             self.ev.clear()
             data, self.frame = self.frame, None
-            if data is None or not self.alive:
+            if data is None or not self.alive or self.profile_id is None:   # no profile chosen yet: Home only
                 continue
             try:
                 async with self.lock:
@@ -2231,12 +2219,12 @@ class VRBrowser:
             self.sent_tabs = msg
             asyncio.create_task(self.broadcast(msg))
 
-    async def revoke_device(self, dev_id: str) -> None:
-        """P2: forget a paired phone and close its connection (its links stop working too)."""
+    async def revoke_device(self, dev_id: str) -> bool:
+        """P2: forget a paired phone and close its connection (its links stop working too). False: not paired."""
         import devices
         dev = devices.revoke(dev_id)
         if dev is None:
-            return
+            return False
         log(f"[pair] revoked {dev['name']!r}")
         for c in list(self.clients):
             if devices.hash_of(c.key) == dev.get("hash"):
@@ -2471,22 +2459,26 @@ class VRBrowser:
             if p["id"] != self.profile_id:
                 log(f"[profile] {client.ip} is now {p['name']!r}")
             self.profile_id = p["id"]
+            client.profile_id = p["id"]
+            if self.last_jpeg:                          # its first picture (none was sent before a profile)
+                client.push_frame(self.last_jpeg)
             self._set_profile_files(p)
             asyncio.create_task(self.switch_browser(p["id"]))    # P3: this person's own browser
             await client.text({"t": "profile", "action": "use", "ok": True, "profile": profiles.public(p),
                                "tok": profiles.token(p), "settings": p.get("settings") or {},
                                "fresh": not p.get("synced")})
         elif act == "settings":
-            if self.profile_id:
+            if self.profile_id and client.profile_id == self.profile_id:
                 profiles.save_settings(self.profile_id, m.get("settings"))
         elif act in ("create", "edit", "delete"):
-            cur = profiles.get(self.profile_id)
+            cur = profiles.get(client.profile_id) if client.profile_id == self.profile_id else None
             pid = m.get("id")
             p, why = None, ""
             if not cur or not cur.get("admin"):
                 why = "only an admin profile can do that"
             elif act == "delete":
-                why = "switch to another profile first" if pid == self.profile_id else profiles.delete(pid)
+                why = ("switch to another profile first" if pid == self.profile_id
+                       else "its sign-in window is open on the laptop" if pid == self.signing else profiles.delete(pid))
             else:
                 fields = m.get("fields") if isinstance(m.get("fields"), dict) else {}
                 p, why = profiles.save_profile(fields, None if act == "create" else pid)
@@ -2503,6 +2495,9 @@ class VRBrowser:
         if t == "profile":
             await self._profile_msg(client, m)
             return
+        if client.profile_id is None and t in ("ptr", "click", "scroll", "key", "text", "nav", "tab", "vr", "pagevid",
+                                               "vpos", "theater", "gallery", "games", "desktop"):
+            return                                      # choose who's watching first (Home and profiles only)
         if t == "desktop":
             if m.get("action") == "start" and not HEADLESS:
                 await self.enter_desktop()
@@ -4037,7 +4032,12 @@ def build_app(vb: VRBrowser, ph) -> "FastAPI":
                 except ValueError:
                     continue
                 if isinstance(m, dict):
-                    await vb.handle(c, m)
+                    try:
+                        await vb.handle(c, m)
+                    except (WebSocketDisconnect, RuntimeError):
+                        raise
+                    except Exception as e:                 # log it, keep the phone connected
+                        log(f"[ws] {c.ip}: {m.get('t')!r} failed: {e!r}")
         except (WebSocketDisconnect, RuntimeError):
             pass
         except Exception as e:
@@ -4845,7 +4845,7 @@ def main() -> None:
     import settings_store
     st = settings_store.load()
     HOME_URL = st["home_url"]
-    if Path(st["brave_path"]).is_file():
+    if st["brave_path"] and Path(st["brave_path"]).is_file():
         BRAVE = Path(st["brave_path"])
     if args.zoom is None:
         args.zoom = st["zoom"]

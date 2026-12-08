@@ -379,8 +379,8 @@ def build(ctx: Ctx):
     async def revoke(dev_id: str, request: Request):
         if not ok(request):
             return deny()
-        await vb.revoke_device(dev_id)
-        return JSONResponse({"ok": True})
+        done = await vb.revoke_device(dev_id)
+        return JSONResponse({"ok": done, "why": "" if done else "that phone is not paired"})
 
     # ---------------------------------------------------------------- profiles
     @app.get("/api/profiles")
@@ -567,12 +567,24 @@ def build(ctx: Ctx):
                 continue
             if g.get("cover"):
                 e["cover"] = str(g["cover"])[:500]
+            if g.get("exe") and g.get("cwd"):
+                e["cwd"] = str(g["cwd"])[:500]
             if not e["name"]:
                 e["name"] = Path(e.get("exe") or e.get("dir")).stem
             out.append(e)
+        before = {str(g.get("exe") or g["dir"]).lower(): g["id"] for g in games.entries()}
         cfg = _read_json(games.CONFIG, {}) or {}
+        keep = {str(g.get("exe") or g.get("dir") or "").lower(): g for g in cfg.get("games") or [] if isinstance(g, dict)}
+        for e in out:                                   # fields this app doesn't edit (e.g. cwd) stay as they were
+            old = keep.get(str(e.get("exe") or e.get("dir")).lower()) or {}
+            for k, v in old.items():
+                if k not in ("name", "exe", "dir", "window", "args", "cover"):
+                    e.setdefault(k, v)
         cfg["games"] = out
         _write_json(games.CONFIG, cfg)
+        import profiles                                 # a renamed game keeps its hidden-for settings
+        after = {str(g.get("exe") or g["dir"]).lower(): g["id"] for g in games.entries()}
+        profiles.rename_game_ids({before[k]: after[k] for k in before if k in after and before[k] != after[k]})
         await vb.broadcast({"t": "games", "changed": True})
         return JSONResponse({"ok": True})
 

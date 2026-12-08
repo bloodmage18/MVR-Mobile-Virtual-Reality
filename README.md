@@ -53,5 +53,5 @@ profiles, library (Gallery folders, games, Continue Watching), settings and logs
 ## Status
 
 Working: everything listed above, on a Galaxy A08 (Android, Chrome) and an iPhone 12 (Safari), with a laptop
-with Intel Quick Sync. What comes next (profiles, multiplayer between laptops, a desktop admin app, a Godot phone
-app) is in [docs/ROADMAP.md](docs/ROADMAP.md).
+with Intel Quick Sync. Profiles (a browser per person, PINs), phone pairing and the desktop app are done. What comes
+next (multiplayer between laptops, watch-together, a Godot phone app) is in [docs/ROADMAP.md](docs/ROADMAP.md).

@@ -474,8 +474,8 @@ async def index():
 def _phone_host():
     """common/certs.py: certificate + icon helpers shared with the other servers."""
     sys.path.insert(0, str(HERE.parent / "common"))
-    import server
-    return server
+    import certs
+    return certs
 
 
 @app.get("/manifest.webmanifest")
@@ -619,6 +619,8 @@ def main() -> None:
     ARGS = ap.parse_args()
     global ZERO_COPY_OK, ENCODERS
     ZERO_COPY_OK = not ARGS.no_zero_copy
+    sys.path.insert(0, str(HERE))
+    sys.path.insert(0, str(HERE.parent / "common"))   # encoders, qsv_capture, certs
     if ARGS.video != "off" and ARGS.encoder == "auto" and find_ffmpeg():
         import encoders
         ENCODERS = encoders.available(find_ffmpeg())
@@ -626,8 +628,6 @@ def main() -> None:
     if ARGS.wifi and ARGS.port == 8080:
         ARGS.port = 8444
 
-    sys.path.insert(0, str(HERE))
-    sys.path.insert(0, str(HERE.parent / "common"))   # encoders, qsv_capture
     relay = PoseRelay((ARGS.godot_host, ARGS.godot_port))
     tls = {}
     host = "127.0.0.1"

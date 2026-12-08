@@ -4,6 +4,6 @@ rem Sign in to YouTube (and other sites), then close the window. Do not run the 
 title VR Browser sign-in
 cd /d "%~dp0.."
 set "PY=%~dp0..\.venv\Scripts\python.exe"
-if not exist "%PY%" set "PY=C:\Python314\python.exe"
+if not exist "%PY%" set "PY=python"
 "%PY%" "%~dp0..\host\server.py" --login
 pause

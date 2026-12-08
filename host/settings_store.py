@@ -13,7 +13,7 @@ DEFAULTS = {
     "home_url": "https://www.youtube.com",   # the browser's home page (Home button, new windows)
     "zoom": 1.25,                             # page zoom in the headset browser (bigger text, fewer columns)
     "laptop_sound": False,                    # True: browser sound stays on the laptop (applies at the next start)
-    "brave_path": "C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe",   # (next start)
+    "brave_path": "",                         # "" = find Brave automatically; else this brave.exe (next start)
     "open_app": True,                         # open the desktop app when MVR starts
     "tray": True,                             # tray icon (reopen the app, pair a phone, stop MVR)
 }
@@ -47,7 +47,7 @@ def save(changes: dict) -> dict:
             v = bool(v)
         elif isinstance(DEFAULTS[k], str):
             v = str(v).strip()[:500]
-            if not v:
+            if not v and k != "brave_path":             # an empty brave_path means: find it automatically
                 continue
         cur[k] = v
     FILE.parent.mkdir(parents=True, exist_ok=True)

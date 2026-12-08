@@ -665,10 +665,23 @@ const ago = (t) => { if (!t) return "never"; const s = Date.now() / 1000 - t; if
   if (s < 86400) return Math.round(s / 3600) + " h ago"; return Math.round(s / 86400) + " days ago"; };
 
 async function api(method, path, body) {
-  const r = await fetch(path, {method, headers: {"X-MVR-Admin": T, "Content-Type": "application/json"},
-                               body: body === undefined ? undefined : JSON.stringify(body)});
-  if (r.status === 403) throw new Error("not allowed");
-  return r.json();
+  const loud = method !== "GET";                      // a change that failed: say so (loads stay quiet)
+  let r;
+  try {
+    r = await fetch(path, {method, headers: {"X-MVR-Admin": T, "Content-Type": "application/json"},
+                           body: body === undefined ? undefined : JSON.stringify(body)});
+  } catch (e) {
+    if (loud) toast("MVR is not reachable", "Is MVR still running?", "warn", "warn");
+    throw e;
+  }
+  if (r.status === 403) {
+    if (loud) toast("Not allowed", "Reopen the app from the MVR tray icon.", "warn", "warn");
+    throw new Error("not allowed");
+  }
+  let j;
+  try { j = await r.json(); } catch (e) { j = {ok: false, why: "MVR error " + r.status}; }
+  if (!r.ok && loud && !(j && j.why)) toast("Something went wrong", "MVR error " + r.status, "warn", "warn");
+  return j;
 }
 const img = (path) => path + (path.includes("?") ? "&" : "?") + "t=" + encodeURIComponent(T);
 
@@ -982,7 +995,7 @@ function openArea(id, opts = {}) {
   panel.classList.toggle("instant", !!opts.instant);
   requestAnimationFrame(() => { panel.classList.add("open"); $("#scene").classList.add("diving"); });
   setTimeout(() => { const b = $(".back", panel); if (b) b.focus({preventScroll: true}); panel.classList.remove("instant"); }, opts.instant ? 30 : 450);
-  if (location.hash.slice(1) !== id) history.replaceState(null, "", "#" + id + location.search.replace(/^/, ""));
+  if (location.hash.slice(1) !== id) history.replaceState(null, "", location.pathname + location.search + "#" + id);
 }
 function closeArea() {
   if (!S.area) return;
@@ -1026,6 +1039,7 @@ function renderArea(force) {
   wireArea();
 }
 async function loadArea(id) {
+  if (id === "watch" && inHeadset()) S.libFor = inHeadset().id;     // Continue Watching of who is in the headset
   if (id === "library" || id === "watch") await loadLibrary();
   if (id === "family") await Promise.all([loadProfiles(), loadPhones()]);
   if (id === "settings") { await loadSettings(); await loadLogs(); }
@@ -1255,7 +1269,7 @@ async function saveFolders(list) {
   await loadLibrary(); renderArea(true);
 }
 async function saveGames(list) {
-  const r = await api("PUT", "/api/library/games", {games: list.map((g) => { const o = {name: g.name}; ["exe", "dir", "window", "cover"].forEach((k) => { if (g[k]) o[k] = g[k]; });
+  const r = await api("PUT", "/api/library/games", {games: list.map((g) => { const o = {name: g.name}; ["exe", "dir", "window", "cover", "cwd"].forEach((k) => { if (g[k]) o[k] = g[k]; });
     if (g.args) o.args = Array.isArray(g.args) ? g.args : String(g.args); return o; })});
   if (!r.ok) toast("Couldn't save", r.why || "", "warn", "warn");
   await loadLibrary(); renderArea(true);
@@ -1562,7 +1576,9 @@ const A = {
     const r = await api("POST", `/api/phones/${encodeURIComponent(b.dataset.id)}/rename`, {name: v}); if (!r.ok) toast("Couldn't rename", r.why || "", "warn", "warn"); await loadPhones(); renderArea(true); }); },
   revoke: (b) => { const d = S.phones.find((x) => x.id === b.dataset.id) || {};
     confirmModal(d.legacy ? "Turn off the old shared key?" : "Remove " + d.name + "?", d.legacy ? "Phones that still use the old address can't connect any more. Paired phones keep working." : "It's disconnected now and has to be paired again to come back.", d.legacy ? "Turn off" : "Remove", async () => {
-      await api("DELETE", "/api/phones/" + encodeURIComponent(d.id)); toast(d.legacy ? "Old key turned off" : "Phone removed"); await loadPhones(); renderArea(true); updatePlanets(); }); },
+      const r = await api("DELETE", "/api/phones/" + encodeURIComponent(d.id));
+      if (r.ok) toast(d.legacy ? "Old key turned off" : "Phone removed"); else toast("Couldn't remove it", r.why || "", "warn", "warn");
+      await loadPhones(); renderArea(true); updatePlanets(); }); },
   setBool: async (b) => { const k = b.dataset.k, v = b.getAttribute("aria-checked") !== "true"; b.setAttribute("aria-checked", v); await saveSetting({[k]: v}); },
   saveHome: async () => { await saveSetting({home_url: $("#sHome").value.trim()}); toast("Home page saved"); },
   pickBrave: async () => { const p = await pick("exe"); if (p) { await saveSetting({brave_path: p}); toast("Saved", "Used the next time MVR starts"); } },

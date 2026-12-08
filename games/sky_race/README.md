@@ -42,7 +42,7 @@ rings and rivals shot.
 - `main.tscn`: the jet cockpit, HUD, menu panel, sky (`WorldEnvironment`, `scripts/sky.gd`: day / sunset / storm
   colours, cycle length), the `Rivals` node (`scripts/rivals.gd`: how many, colours, rubber band).
 - `sections/*.tscn`: the course pieces, 120 m each, from z = 0 to z = -120 (forward is -Z). Each has a kind
-  (clouds, islands, canyon, storm), a difficulty (0 from the start, 1 after 2.5 km, 2 after 7 km) and the space
+  (clouds, islands, canyon, storm), a difficulty (0 from the start, 1 from about 2 km, 2 from about 6.5 km; set on the `Track` node) and the space
   the jet may fly in (`bound_radius` = half the width of an oval half as tall, `floor_y` for the ground).
   The course runs 3 to 5 pieces of one kind, then changes. Add a new piece to the matching list on the `Track`
   node in `main.tscn`.

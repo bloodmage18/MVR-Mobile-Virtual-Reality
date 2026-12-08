@@ -155,6 +155,17 @@ def set_hidden_games(pid, ids) -> str:
     return ""
 
 
+def rename_game_ids(changes: dict) -> None:
+    """A game's id changed (it was renamed): move it in every profile's hidden list."""
+    if not changes:
+        return
+    for p in _load()["profiles"]:
+        h = p.get("hidden_games") or []
+        if any(x in changes for x in h):
+            p["hidden_games"] = sorted({changes.get(x, x) for x in h})
+    _save()
+
+
 def use(pid, pin=None, tok=None) -> tuple[dict | None, str]:
     """(profile, "") when the phone may use it, else (None, why): "unknown" | "pin" | "locked"."""
     p = get(pid)
@@ -164,17 +175,18 @@ def use(pid, pin=None, tok=None) -> tuple[dict | None, str]:
         return p, ""
     if not p.get("pin"):
         return p, ""
-    f = _fails.setdefault(p["id"], [0, 0.0])
+    f = _fails.setdefault(p["id"], [0, 0.0, 0])   # [wrong tries, locked until, lock-outs so far]
     if time.monotonic() < f[1]:
         return None, "locked"
     if not valid_pin(pin):
         return None, "pin"
     if hmac.compare_digest(_hash_pin(pin, p["pin"]["salt"]), p["pin"]["hash"]):
-        f[0] = 0
+        f[0] = f[2] = 0
         return p, ""
     f[0] += 1
-    if f[0] >= PIN_TRIES:
-        f[0], f[1] = 0, time.monotonic() + PIN_LOCK
+    if f[0] >= PIN_TRIES:                             # each lock-out lasts twice as long as the last (up to a day)
+        f[2] += 1
+        f[0], f[1] = 0, time.monotonic() + min(PIN_LOCK * 2 ** (f[2] - 1), 86400.0)
         return None, "locked"
     return None, "pin"
 
@@ -200,15 +212,19 @@ def save_profile(fields: dict, pid=None) -> tuple[dict | None, str]:
         p = get(pid)
         if p is None:
             return None, "unknown profile"
+    if pid is not None and "admin" in fields and not fields["admin"] and p.get("admin") \
+            and sum(1 for q in d["profiles"] if q.get("admin")) <= 1:
+        return None, "the last admin profile must stay admin"
+    if "pin" in fields and fields["pin"] != "" and not valid_pin(fields["pin"]):
+        if pid is None:
+            d["profiles"].remove(p)
+        return None, "a PIN is 4 digits"
     if name:
         p["name"] = name
     if fields.get("color") in COLORS:
         p["color"] = fields["color"]
     if "admin" in fields:
-        admin = bool(fields["admin"])
-        if not admin and p.get("admin") and sum(1 for q in d["profiles"] if q.get("admin")) <= 1:
-            return None, "the last admin profile must stay admin"
-        p["admin"] = admin
+        p["admin"] = bool(fields["admin"])
     if "pin" in fields:
         pin = fields["pin"]
         if pin == "":

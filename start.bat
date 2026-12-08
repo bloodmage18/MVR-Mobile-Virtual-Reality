@@ -13,9 +13,10 @@ for %%P in ("%~dp0.venv\Scripts\python.exe" "C:\Python314\python.exe") do (
     %%P -c "import fastapi, uvicorn, websockets, cryptography" >nul 2>&1 && set "PY=%%~P"
   )
 )
+if not defined PY python -c "import fastapi, uvicorn, websockets, cryptography" >nul 2>&1 && set "PY=python"
 if not defined PY (
   echo No Python with fastapi, uvicorn, websockets and cryptography was found.
-  echo Install them with:  C:\Python314\python.exe -m pip install fastapi uvicorn websockets cryptography psutil
+  echo Install everything with:  python -m pip install -r requirements.txt
   pause
   exit /b 1
 )

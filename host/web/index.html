@@ -945,7 +945,7 @@ function connectWs() {
       drawPlaceholder(wsRefused ? "Cannot reach the laptop" : "Reconnecting…",
                       wsRefused ? "Is MVR running on the laptop? New phone, or this one was revoked: open /pair on the laptop's address." : "");
     phText = "";
-    if (state.mode === "screen") setMode("browser");
+    if (state.mode === "screen" && !gal.viewing) { setMode("browser"); backToApp(); }
     setTimeout(connectWs, Math.min(8000, 1000 * wsFails));
   };
 }
@@ -1128,13 +1128,13 @@ function desktopStart() {
   if (desk.on) return;
   if (!("VideoDecoder" in window)) {
     hudShow({title: "Desktop", text: "This phone's browser can't decode the desktop video (no WebCodecs)"}, 5000);
-    send({t: "vr", action: "exit"}); return;
+    send({t: "vr", action: "exit"}); setMode("browser"); backToApp(); return;
   }
   desk.on = true; desk.frames = 0; desk.game = false; desk.errs = 0; desk.err = "";
   altPlaceholder("Desktop", "Connecting to the laptop's screen…");
   const open = () => {
     if (!desk.on) return;
-    const ws = desk.ws = new WebSocket(`wss://${location.host}/ws/desktop?k=${encodeURIComponent(KEY)}`);
+    const ws = desk.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/desktop?k=${encodeURIComponent(KEY)}`);
     ws.binaryType = "arraybuffer";
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") return;
@@ -1147,7 +1147,7 @@ function desktopStart() {
       desk.ts += 33333;
       d.decode(new EncodedVideoChunk({type: kind === 1 ? "key" : "delta", timestamp: desk.ts, data}));
     };
-    ws.onclose = () => { if (desk.on) desk.retry = setTimeout(open, 1500); };
+    ws.onclose = () => { if (desk.on && ws === desk.ws) desk.retry = setTimeout(open, 1500); };
   };
   open();
 }
@@ -1186,7 +1186,7 @@ function screenH264Start() {
   }, 500);
   const open = () => {
     if (!scr.on) return;
-    const ws = scr.ws = new WebSocket(`wss://${location.host}/ws/screen?k=${encodeURIComponent(KEY)}`);
+    const ws = scr.ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/screen?k=${encodeURIComponent(KEY)}`);
     ws.binaryType = "arraybuffer";
     ws.onmessage = (ev) => {
       if (typeof ev.data === "string") {        // the laptop can't capture this window: JPEG picture for this video
@@ -1300,7 +1300,7 @@ function onMessage(m) {
     case "theater": if (theater.menu) theaterLoad(); break;
     case "profiles": profOnList(m); break;
     case "remote":                                 // from the desktop app on the laptop
-      if (m.action === "home" && !game.on) { if (prof.open && prof.cur) profClose(); if (!launcher.open) launcherToggle(true); }
+      if (m.action === "home" && !game.on && !(desk.on && desk.game)) { if (prof.open && prof.cur) profClose(); if (!launcher.open) launcherToggle(true); }
       else if (m.action === "recenter") recenter();
       break;
     case "profile": profOnReply(m); break;
@@ -1825,7 +1825,7 @@ function startTx(m) {
   S.onSeek = () => txSeek(S);
   video.addEventListener("seeking", S.onSeek);
   video.muted = false;
-  video.src = URL.createObjectURL(ms);
+  S.url = video.src = URL.createObjectURL(ms);
   armRvfc();
   playVideo();
 }
@@ -1834,6 +1834,7 @@ function txStop(S) {
   clearInterval(S.timer); clearTimeout(S.retryT);
   if (S.ctrl) { try { S.ctrl.abort(); } catch (_) {} }
   if (S.onSeek) video.removeEventListener("seeking", S.onSeek);
+  if (S.url) { try { URL.revokeObjectURL(S.url); } catch (_) {} S.url = ""; }
 }
 const txBuffered = (S) => { try { return S.sb ? S.sb.buffered : null; } catch (_) { return null; } };
 function txRangeAt(S, t) {                       // [start, end] of the loaded part containing t (or null)
@@ -2181,12 +2182,10 @@ function fmtT(s) {
   const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(sec).padStart(2, "0");
 }
-function timeText() { return fmtT(mediaTime()) + " / " + fmtT(mediaDuration()); }
 function seek(ds) {
   if (state.mode !== "vr" && !screenBar()) return;
   if (state.mode === "vr" && !pb.mode) return;
   seekTo(mediaTime() + ds);
-  const d = mediaDuration();
   seekFx(ds); barShow(3000);
 }
 function cycleProjection() {
@@ -3701,7 +3700,6 @@ function planetDraw(i) {
   g.textAlign = "center"; g.textBaseline = "middle";
   g.font = `700 ${on ? 76 : 68}px ${FONT}`; g.fillStyle = on ? "#ffffff" : "#c9d2e3";
   g.fillText(app.name, cx, 560);
-  if (!["browser", "tor", "desktop", "gallery", "theater"].includes(app.id)) { g.font = `500 34px ${FONT}`; g.fillStyle = "#7d889e"; g.fillText("coming soon", cx, 618); }
   uploadTex(U.T, U.c, 512, 640);
 }
 const PLANET_COLS = 3;                           // arc: two rows of three, all in view at once
@@ -3815,7 +3813,7 @@ function launcherToggle(on) {
     launcher.yaw = headYawOf(currentRotation());
     if (gal.open) galHide();
     if (games.open) gamesHide();
-    theater.menu = false; theater.active = false; theater.resume = false;
+    theater.menu = false; theater.active = false; theater.resume = false; games.resume = false; gal.resume = false;
     if (gal.viewing) { gal.viewing = null; setMode("browser"); send({t: "gallery", action: "recast"}); }
     launcher.hi = -1; launcher.hiSrc = "";
     launcher.vel = 0; launcher.snap = Math.round(launcher.spin / ORBIT_STEP) * ORBIT_STEP;
@@ -4029,6 +4027,7 @@ const gal = {open: false, a: 0, yaw: 0, r: -1, p: "", title: "Gallery", items: [
              phone: [], pickArmed: false, thumbQ: [], thumbBusy: false, blobUrl: "", scroll: 0, scrollT: 0};
 const galUrl = (what, it) => `/gallery/${what}?k=${encodeURIComponent(KEY)}&r=${it.r}&p=${encodeURIComponent(it.p)}`;
 function galLoad(r, p, keepPage) {
+  if (gal.pickArmed) { gal.pickArmed = false; hudHide(); }
   if (r === "phone") { galPhoneList(keepPage); return; }
   gal.busy = true; gal.err = "";
   if (gal.ui) gal.ui.key = "";
@@ -4982,14 +4981,16 @@ setInterval(() => {                              // settings changed on this pho
   const j = JSON.stringify(profCollect());
   if (j !== prof.lastSent) { prof.lastSent = j; send({t: "profile", action: "settings", settings: JSON.parse(j)}); }
 }, 2000);
-function profUse(p, extra = {}) { send(Object.assign({t: "profile", action: "use", id: p.id}, extra)); }
+function profUse(p, extra = {}) { prof.sock = ws; send(Object.assign({t: "profile", action: "use", id: p.id}, extra)); }
 function profOnList(m) {
   prof.list = Array.isArray(m.list) ? m.list : [];
   if (Array.isArray(m.colors) && m.colors.length) prof.colors = m.colors;
   if (prof.cur) {
     const c = prof.list.find((p) => p.id === prof.cur.id);
     if (!c) { prof.cur = null; prof.tok = ""; }                      // deleted (on another phone / later the desktop app)
-    else if (m.current !== c.id) { prof.cur = c; profUse(c, {tok: prof.tok}); return; }   // the laptop restarted
+    else if (m.current !== c.id || prof.sock !== ws) {             // the laptop restarted, or a new connection:
+      prof.cur = c; profUse(c, {tok: prof.tok}); return;   // each connection unlocks its profile
+    }
     else prof.cur = c;
   }
   prof.hi = clamp(prof.hi, 0, prof.list.length);
@@ -5214,14 +5215,17 @@ function isStandalone() {
 function begin(fromTap) {
   begun = true;
   audioStart();
-  // Home (the planets) is the first screen (B = the browser; ?start=browser keeps the old way).
-  // A moment later, so the head direction is known and the planets appear in front of you.
+  // Home (the planets) is the first screen; the browser is one of its planets (?start=browser: the old way).
+  // It opens at once, and a moment later turns to face you (when the head direction is known).
   if (PARAMS.get("start") !== "browser" && !launcher.shownAtStart) {
     launcher.shownAtStart = true;                // once (begin() can run again)
-    setTimeout(() => {
-      if (prof.open) { prof.wantLauncher = true; return; }   // Home after the profile is chosen
+    const home = () => {
+      if (prof.open) { prof.wantLauncher = true; return false; }   // Home after the profile is chosen
       if (!gal.open && state.mode === "browser" && !launcher.open) launcherToggle(true);
-    }, 1200);
+      return launcher.open;
+    };
+    home();
+    setTimeout(() => { if (launcher.open) launcher.yaw = headYawOf(currentRotation()); else home(); }, 1200);
   }
   startEl.hidden = true;
   document.getElementById("buttons").hidden = false;

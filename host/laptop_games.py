@@ -108,7 +108,10 @@ def start(g: dict) -> subprocess.Popen:
 def find_window(g: dict, timeout: float = 45.0) -> int | None:
     """The game's main window: the biggest visible window of its process (or its children), or the first whose
     title matches "window". Waits for it to appear."""
-    pat = re.compile(g["window"], re.I) if g.get("window") else None
+    try:
+        pat = re.compile(g["window"], re.I) if g.get("window") else None
+    except re.error:                                   # not a pattern (e.g. "C++ Game"): match the plain text
+        pat = re.compile(re.escape(g["window"]), re.I)
     end = time.monotonic() + timeout
     while time.monotonic() < end:
         p = running.get(g["id"])
@@ -163,6 +166,8 @@ def close(gid: str) -> bool:
     p = running.pop(gid, None)
     if p is None:
         return False
+    if p.poll() is not None:                          # it already quit: its PID may belong to another program now
+        return True
     procs = []
     if psutil:
         try:

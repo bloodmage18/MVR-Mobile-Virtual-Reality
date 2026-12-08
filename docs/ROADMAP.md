@@ -20,10 +20,10 @@ What is decided, what is next and everything still to do. Update it when a step 
 ## Order of work
 
 1. **Restructure and clean up the repository** (presentable layout, root README, one launcher). *Done 2026-12-05.*
-2. **Profiles and identity** (standalone, one phone per laptop), then wrap up and check that everything still works on the phones.
+2. **Profiles and identity** (standalone, one phone per laptop), then wrap up and check that everything still works on the phones. *Done (P1-P3).*
 3. **Peer link** between two laptops over Radmin with a simple test scene (presence only).
 4. **Watch-together** for online videos (YouTube, Bilibili), then local files, then voice.
-5. **Desktop admin app** round 1 (profiles, folders, games, browser choice, sign-in button, Multiplayer tab).
+5. **Desktop admin app** round 1 (profiles, folders, games, browser choice, sign-in button, Multiplayer tab). *Round 1 done.*
 6. **Godot phone test app** (can run beside 3 to 5).
 7. Multiplayer in our phone games; two server copies on one laptop; web VR (WebXR) games.
 
@@ -98,7 +98,7 @@ profile (P1). Tested with a headless phone and the server; not yet on the real p
 **Round 1 done 2026-12-05** (moved ahead of steps 3-4 at the user's request): `host/admin.py` + `host/admin/index.html`,
 a local-only web app (127.0.0.1, per-run key, Host check) in an Edge app window, tray icon (pystray), pages Dashboard,
 Remote, Phones, Profiles, Library, Settings (`data/settings.json`), Logs. Still to come: restrictions (sites, time
-limits, Tor per profile), per-profile browser, installer.
+limits, Tor per profile), installer. (The per-profile browser came with P3.)
 
 - Tray icon: start/stop, open admin, connected phone(s), peers.
 - Admin page (laptop only): profiles; restrictions (allowed/blocked sites or allow-list only, time limits, quiet hours, Tor/private window per profile, age setting for Theater/Gallery); folders (which folders each profile sees, hidden folders); games (allowed per profile, add a laptop game by picking its .exe, covers); browser (Brave/Chrome/Edge; Firefox lacks the control protocol we use); "Sign in on the laptop" button (shows that profile's browser on the desktop briefly); phones (paired, battery, sound on phone or laptop); Multiplayer tab.
@@ -131,3 +131,11 @@ limits, Tor per profile), per-profile browser, installer.
 - Controls feel late on a far / weak Wi-Fi (fine at home): video and controls share one link, so controls wait
   behind video frames. Later: send controls ahead of video, and lower the video quality on its own when the link is slow.
 - YouTube captions on a real phone.
+
+## Known issues (pre-release review, 2026-12-08)
+
+- **Game files on the Wi-Fi:** `/play/<game>/...` serves the files of phone games without a paired key, so anyone
+  on the same Wi-Fi who guesses a game's link can download its files (and a game hidden from a profile still runs from
+  a direct link). Matters only for games added from your own folders that hold other files. Later: a key cookie or
+  a file-type allow-list. Left as is for now.
+- Browser frames and browser input now need a chosen profile (Home and the profile picker work without one).

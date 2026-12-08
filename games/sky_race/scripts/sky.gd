@@ -63,6 +63,8 @@ func update(distance: float, delta: float) -> void:
 		_mat.ground_bottom_color = c["below"]
 
 
-## 0 = day, 1 = full sunset (for the HUD or anything else that wants it)
-func sunset_amount(distance: float) -> float:
-	return 0.5 - 0.5 * cos(TAU * distance / cycle_length)
+## A new race: no storm left over from the last one.
+func reset() -> void:
+	storm_target = 0.0
+	_storm = 0.0
+	_flash = 0.0
