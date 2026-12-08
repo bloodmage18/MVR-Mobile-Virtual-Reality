@@ -7,11 +7,15 @@ __pycache__/
 .godot/
 *.tmp
 
-# Generated at runtime
-bridge/sensor_report.json
+# Your local data: Brave profile (sign-ins), caches, certificate + access keys, game build, your own lists
+data/
 
 # Personal recordings / transcripts (not part of the project)
 *.m4a
 Recording.txt
 transcript*.txt
 live_recording.wav
+
+# Legacy Home Space: your own media folder list (library.example.json is the template) and its cache
+legacy/home_space/library.json
+legacy/home_space/service/cache/

@@ -1,0 +1,10 @@
+# MVR laptop side (Python 3.12+). Install:  .venv\Scripts\python -m pip install -r requirements.txt
+fastapi
+uvicorn
+websockets
+cryptography      # our own certificate authority for the phone (common/certs.py)
+psutil            # process / window lookups (laptop games, Brave, network adapters)
+yt-dlp[default]   # finds the video on a page; [default] keeps yt-dlp-ejs matched (YouTube needs it)
+segno             # QR code for pairing a phone (laptop window)
+pystray           # tray icon for the desktop app (with Pillow)
+pillow            # tray icon picture

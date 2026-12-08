@@ -1,0 +1,191 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/section.gd" id="1_section"]
+[ext_resource type="Script" path="res://scripts/ground.gd" id="2_ground"]
+[ext_resource type="PackedScene" path="res://objects/pillar.tscn" id="3_pillar"]
+[ext_resource type="PackedScene" path="res://objects/barrier.tscn" id="4_barrier"]
+[ext_resource type="PackedScene" path="res://objects/ring.tscn" id="5_ring"]
+
+[node name="Canyon3" type="Node3D"]
+script = ExtResource("1_section")
+kind = "canyon"
+length = 120.0
+bound_radius = 32
+spin = false
+floor_y = -8
+difficulty = 1
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+script = ExtResource("2_ground")
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -8, 0)
+flat_half_width = 37
+side_height = 80
+bumpiness = 8
+noise_seed = 33
+color = Color(0.74, 0.5, 0.32, 1)
+
+[node name="Bridge1" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(0.9997, -0.0231, 0, 0.0231, 0.9997, 0, 0, 0, 1, 0, 28.2959, -35.1873)
+size = Vector3(104, 5.502, 10.7096)
+
+[node name="Bridge2" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(0.9997, 0.0233, 0, -0.0233, 0.9997, 0, 0, 0, 1, 0, 28.7087, -81.3956)
+size = Vector3(104, 4.4743, 10.021)
+
+[node name="ArchLeg3" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -9.0508, -8, -26.6504)
+height = 12.7098
+radius = 1.4
+
+[node name="ArchLeg4" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 4.3831, -8, -26.6504)
+height = 12.7098
+radius = 1.4
+
+[node name="ArchTop5" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3339, 3.4598, -26.6504)
+size = Vector3(16.234, 2.5, 2.5)
+
+[node name="Ring5" parent="." instance=ExtResource("5_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -2.3339, -2.8951, -26.6504)
+
+[node name="ArchLeg6" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.6425, -8, -44.4145)
+height = 14.2271
+radius = 1.4
+
+[node name="ArchLeg7" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 6.8694, -8, -44.4145)
+height = 14.2271
+radius = 1.4
+
+[node name="ArchTop8" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8865, 4.9771, -44.4145)
+size = Vector3(18.3118, 2.5, 2.5)
+
+[node name="Ring8" parent="." instance=ExtResource("5_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8865, -2.1365, -44.4145)
+
+[node name="ArchLeg9" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.427, -8, -67.2325)
+height = 12.6835
+radius = 1.4
+
+[node name="ArchLeg10" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.7617, -8, -67.2325)
+height = 12.6835
+radius = 1.4
+
+[node name="ArchTop11" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21.5943, 3.4335, -67.2325)
+size = Vector3(14.4653, 2.5, 2.5)
+
+[node name="Ring11" parent="." instance=ExtResource("5_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -21.5943, -2.9083, -67.2325)
+
+[node name="ArchLeg12" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5671, -8, -90.8522)
+height = 14.265
+radius = 1.4
+
+[node name="ArchLeg13" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 11.8392, -8, -90.8522)
+height = 14.265
+radius = 1.4
+
+[node name="ArchTop14" parent="." instance=ExtResource("4_barrier")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.1361, 5.015, -90.8522)
+size = Vector3(16.2063, 2.5, 2.5)
+
+[node name="Ring14" parent="." instance=ExtResource("5_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.1361, -2.1175, -90.8522)
+
+[node name="Pillar15" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22.5934, -8, -28.5955)
+height = 53.7528
+radius = 2.3619
+
+[node name="Pillar16" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.5098, -8, -62.8351)
+height = 56.5959
+radius = 2.6813
+
+[node name="Pillar17" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28.5487, -8, -50.1492)
+height = 42.0369
+radius = 2.7255
+
+[node name="Pillar18" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22.2414, -8, -41.2133)
+height = 30.4477
+radius = 1.4286
+
+[node name="Pillar19" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -10.1638, -8, -10.9728)
+height = 47.128
+radius = 2.3198
+
+[node name="Pillar20" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 21.5977, -8, -75.5786)
+height = 42.265
+radius = 1.6046
+
+[node name="Pillar21" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 24.4825, -8, -94.7877)
+height = 37.4097
+radius = 2.0899
+
+[node name="Pillar22" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -8.5636, -8, -102.3873)
+height = 36.1898
+radius = 2.6701
+
+[node name="Pillar23" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.2947, -8, -108.2963)
+height = 43.4532
+radius = 2.7067
+
+[node name="Pillar24" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -28.6908, -8, -108.8772)
+height = 43.5703
+radius = 2.4159
+
+[node name="Pillar25" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -13.3277, -8, -56.0775)
+height = 44.3122
+radius = 2.6195
+
+[node name="Pillar26" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22.4152, -8, -108.7193)
+height = 46.4434
+radius = 2.3286
+
+[node name="Stump27" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.8105, -8, -92.3909)
+height = 7.5271
+radius = 2.4938
+
+[node name="Stump28" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.9839, -8, -69.3254)
+height = 5.8488
+radius = 2.247
+
+[node name="Stump29" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 27.3285, -8, -34.4849)
+height = 6.3831
+radius = 2.0617
+
+[node name="Stump30" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 28.063, -8, -54.0761)
+height = 7.0024
+radius = 2.6828
+
+[node name="Stump31" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.9457, -8, -67.9959)
+height = 5.0297
+radius = 1.7274
+
+[node name="Stump32" parent="." instance=ExtResource("3_pillar")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14.7628, -8, -9.6997)
+height = 6.4342
+radius = 1.9193

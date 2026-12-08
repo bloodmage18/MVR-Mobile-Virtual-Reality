@@ -1,0 +1,270 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/section.gd" id="1_section"]
+[ext_resource type="PackedScene" path="res://objects/island.tscn" id="2_island"]
+[ext_resource type="PackedScene" path="res://objects/cloud.tscn" id="3_cloud"]
+[ext_resource type="PackedScene" path="res://objects/ring.tscn" id="4_ring"]
+[ext_resource type="PackedScene" path="res://objects/rock.tscn" id="5_rock"]
+
+[node name="Islands2" type="Node3D"]
+script = ExtResource("1_section")
+kind = "islands"
+length = 120.0
+bound_radius = 40
+spin = false
+floor_y = -14
+difficulty = 0
+
+[node name="Sea1" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -150, -30, -60)
+size = Vector3(100, 3, 124)
+puffs = 26
+noise_seed = 50
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="Sea2" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -50, -30, -60)
+size = Vector3(100, 3, 124)
+puffs = 26
+noise_seed = 51
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="Sea3" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 50, -30, -60)
+size = Vector3(100, 3, 124)
+puffs = 26
+noise_seed = 52
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="Sea4" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 150, -30, -60)
+size = Vector3(100, 3, 124)
+puffs = 26
+noise_seed = 53
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High1" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -114.7097, 53.8632, -47.4644)
+size = Vector3(42.2149, 6, 33.7719)
+puffs = 10
+noise_seed = 180
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High2" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -64.0506, 62.0031, -54.5162)
+size = Vector3(35.0463, 6, 28.037)
+puffs = 12
+noise_seed = 181
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High3" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -33.3054, 60.7613, -101.9107)
+size = Vector3(40.0632, 6, 32.0506)
+puffs = 8
+noise_seed = 182
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High4" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 23.8244, 47.837, -50.1601)
+size = Vector3(53.3337, 6, 42.667)
+puffs = 11
+noise_seed = 183
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High5" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 64.8837, 53.455, -38.6235)
+size = Vector3(46.488, 6, 37.1904)
+puffs = 10
+noise_seed = 184
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="High6" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 152.8508, 50.8872, -87.4442)
+size = Vector3(36.6054, 6, 29.2843)
+puffs = 9
+noise_seed = 185
+color = Color(0.97, 0.98, 1, 1)
+flat = true
+
+[node name="Island1" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.9908, 0, -0.1351, 0, 1, 0, 0.1351, 0, 0.9908, -21.2099, 20.6976, -9.5922)
+radius = 7.9478
+depth = 12.2656
+trees = 7
+waterfall = false
+noise_seed = 41
+
+[node name="Island2" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.4856, 0, 0.8742, 0, 1, 0, -0.8742, 0, -0.4856, 34.84, 6.7641, -26.3952)
+radius = 6.2688
+depth = 9.1106
+trees = 3
+waterfall = false
+noise_seed = 42
+
+[node name="Island3" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.3877, 0, 0.9218, 0, 1, 0, -0.9218, 0, 0.3877, 32.9663, -3.1643, -41.5643)
+radius = 12.3153
+depth = 20.6403
+trees = 3
+waterfall = false
+noise_seed = 43
+
+[node name="Island4" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.1534, 0, 0.9882, 0, 1, 0, -0.9882, 0, 0.1534, -23.7272, 14.7772, -57.4582)
+radius = 10.2151
+depth = 16.1936
+trees = 5
+waterfall = true
+noise_seed = 44
+
+[node name="Island5" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.9597, 0, 0.281, 0, 1, 0, -0.281, 0, -0.9597, 4.1587, -1.173, -73.6275)
+radius = 11.7481
+depth = 23.112
+trees = 7
+waterfall = false
+noise_seed = 45
+
+[node name="Island6" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.2497, 0, 0.9683, 0, 1, 0, -0.9683, 0, -0.2497, 27.6869, 10.63, -92.5485)
+radius = 11.9454
+depth = 17.3814
+trees = 2
+waterfall = true
+noise_seed = 46
+
+[node name="Island7" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.7681, 0, -0.6403, 0, 1, 0, 0.6403, 0, 0.7681, 15.1508, 7.2012, -107.8074)
+radius = 10.01
+depth = 16.803
+trees = 7
+waterfall = false
+noise_seed = 47
+
+[node name="FarIsland1" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.033, 0, -0.9995, 0, 1, 0, 0.9995, 0, -0.033, -103.2576, 25.5512, -68.9185)
+radius = 15.1109
+depth = 27.1997
+trees = 4
+waterfall = true
+noise_seed = 80
+
+[node name="FarIsland2" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.9908, 0, -0.1352, 0, 1, 0, 0.1352, 0, -0.9908, 98.9303, 1.2059, -100.7543)
+radius = 17.057
+depth = 30.7027
+trees = 6
+waterfall = false
+noise_seed = 81
+
+[node name="FarIsland3" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.0957, 0, 0.9954, 0, 1, 0, -0.9954, 0, -0.0957, 37.1884, 58.2796, -40.9265)
+radius = 19.4918
+depth = 35.0852
+trees = 4
+waterfall = true
+noise_seed = 82
+
+[node name="FarIsland4" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(-0.1489, 0, 0.9888, 0, 1, 0, -0.9888, 0, -0.1489, 97.5675, 26.4152, -62.0827)
+radius = 15.6574
+depth = 28.1834
+trees = 7
+waterfall = false
+noise_seed = 83
+
+[node name="FarIsland5" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.8928, 0, 0.4504, 0, 1, 0, -0.4504, 0, 0.8928, -118.874, 20.0251, -54.5526)
+radius = 19.9462
+depth = 35.9032
+trees = 6
+waterfall = true
+noise_seed = 84
+
+[node name="FarIsland6" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(0.9734, 0, -0.2293, 0, 1, 0, 0.2293, 0, 0.9734, 36.4781, 47.9529, -47.0058)
+radius = 11.7936
+depth = 21.2286
+trees = 7
+waterfall = false
+noise_seed = 85
+
+[node name="FarIsland7" parent="." instance=ExtResource("2_island")]
+transform = Transform3D(1, 0, 0.0028, 0, 1, 0, -0.0028, 0, 1, -102.8637, 17.6085, -108.9805)
+radius = 17.3864
+depth = 31.2954
+trees = 4
+waterfall = true
+noise_seed = 86
+
+[node name="Ring1" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -24.3495, -7.4951, -106.7616)
+
+[node name="Ring2" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.4784, 15.2926, -108.0434)
+
+[node name="Ring3" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.9004, 12.4852, -20.3925)
+
+[node name="Ring4" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -12.8285, -2.2809, -103.4705)
+
+[node name="Ring5" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.2944, 2.3408, -101.9447)
+
+[node name="Ring6" parent="." instance=ExtResource("4_ring")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 27.3298, -6.0389, -10.1747)
+
+[node name="Rock1" parent="." instance=ExtResource("5_rock")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.018, -9.7747, -38.7392)
+radius = 3.0647
+
+[node name="Rock2" parent="." instance=ExtResource("5_rock")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 20.4314, 14.0059, -65.2775)
+radius = 1.5407
+
+[node name="Rock3" parent="." instance=ExtResource("5_rock")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.9004, 3.4676, -36.8864)
+radius = 2.6691
+
+[node name="Rock4" parent="." instance=ExtResource("5_rock")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 8.806, -5.0903, -23.7871)
+radius = 1.6351
+
+[node name="Cloud1" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -102.3968, -8.5835, -60.959)
+size = Vector3(31.1153, 14.0019, 21.7807)
+puffs = 10
+noise_seed = 220
+color = Color(0.97, 0.98, 1, 1)
+
+[node name="Cloud2" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 90.425, -13.9547, -68.8548)
+size = Vector3(22.6205, 10.1792, 15.8344)
+puffs = 7
+noise_seed = 221
+color = Color(0.97, 0.98, 1, 1)
+
+[node name="Cloud3" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -56.3914, 15.0365, -18.5349)
+size = Vector3(26.783, 12.0524, 18.7481)
+puffs = 9
+noise_seed = 222
+color = Color(0.97, 0.98, 1, 1)
+
+[node name="Cloud4" parent="." instance=ExtResource("3_cloud")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 109.0781, 35.5045, -41.8286)
+size = Vector3(24.4744, 11.0135, 17.1321)
+puffs = 9
+noise_seed = 223
+color = Color(0.97, 0.98, 1, 1)
